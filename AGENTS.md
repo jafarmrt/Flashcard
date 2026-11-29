@@ -73,6 +73,11 @@ imports this file, MCP in `.mcp.json`). Keep both MCP lists alike.
   and syncState.ts; also `BackupData` in services/backup.ts and the fakes
   in tests/backup.test.ts, tests/library.test.ts and tests/syncRunner.test.ts
   (7.29.0 `podcastEpisodes` is the latest example).
+- Settings: change them only through `updateSettings` (it stamps
+  `fieldsAt`); a setting that must stay on each device goes in
+  settingsSync DEVICE_ONLY.
+- A deleted synced row should keep no content (services/removedRows,
+  podcastStore removedEpisode): tombstones stay in the account for good.
 - Every FSRS rating goes through `answerCard` and writes one studyHistory
   row (with `source` review/lesson/telegram and `at`, 7.30.0). A screen that
   rates cards must not rate the same card twice in one sitting (7.24.1: a
@@ -189,6 +194,27 @@ Do not bring these back without the user asking.
   in a state the next mount does not reset (ChunkReaderView `alive`).
 
 ## What is done (latest first)
+
+- 7.32.0 (phase C, data): services/settingsSync `stampChanges` gives
+  each setting a time (`Settings.fieldsAt`); `newerSettings` merges field
+  by field (whole-object as before when neither side has field times) on
+  the server and in `applyIncomingSettings`; `readerFontSize` is
+  device-only (DEVICE_ONLY). Backup holds `settings` (synced, no keys) and
+  `profile`; `planRestore` fills only empty fields (`counts.settings`).
+  Deleted notes/theme exercises/lessons keep no content
+  (services/removedRows; handleSaveNote strips a deleted note). Server:
+  a chapter deleted in a sync deletes `chapter:<user>:<id>`;
+  `storageUsage` removes leftover texts of deleted chapters
+  (`removedTexts`). services/accountCaches `clearAccountCaches` (speech
+  cache, podcast files, lc_recap:*, bookProfile:v1:*, lc_error_log,
+  lc_last_backup, lc_autofix_tried, lc_heard) runs with clearAccountData
+  in claimLocalData. Heard words moved from synced practice rows to
+  services/heardToday (localStorage `lc_heard`, today only;
+  `pickPodcastWords(.., heardHere)`); 7.30.0's rows still count.
+  services/recap keeps 20 (`MAX_RECAPS`). services/practiceStats
+  `practiceMonth` → StatsView «جلسه‌ها و تمرین‌ها». Navigation:
+  useAppLogic `cameFrom` / `openFrom` / `backTo` replace
+  `previousViewRef` (handleNavigate records every forward move).
 
 - 7.31.0 (phase B, reading): library `continuePoint` goes on after the
   saved position, then wraps; one card lookup for every place a word
@@ -406,7 +432,7 @@ and what is recorded, and approved four phases in order:
   not catch word taps; the section review offer (cleared at once by
   handleOpenChunk); driving starts from the newer of `position.at` and
   `audioPosition.updatedAt`; «+ کارت» without a full fetchData.
-- C (7.32.0): data. `driveFlaggedCardIds`/`savedThemes` out of the
+- C (7.32.0, done): data. `driveFlaggedCardIds`/`savedThemes` out of the
   whole-object settings; device-only settings; record trimming (old
   practice, old lessons, empty deleted rows, server chapter texts deleted
   with their chapter); backup with settings and profile; sign-out clears

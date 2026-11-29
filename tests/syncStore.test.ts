@@ -239,6 +239,27 @@ test('chapter texts are kept compressed, and older plain ones are still read', a
   assert.deepEqual((await call({ action: 'chapter-get', id: 's1-c1' }, 'jafar')).body.chunks, chunks);
 });
 
+test('a deleted chapter takes its text off the server; texts left from before go when the usage is looked at', async () => {
+  const dir = setupServer();
+  await call({ action: 'auth-register', username: 'jafar', password: 'long-enough-password' });
+  const chapter = (id: string, extra = {}) => ({ id, sourceId: 's1', order: 1, title: 'One', chunkCount: 1, wordCount: 3, completed: [], createdAt: T0, updatedAt: T0, ...extra });
+  const first = await call({ action: 'sync', since: 0, changes: { chapters: [chapter('s1-c1'), chapter('s1-c2')] } }, 'jafar');
+  await call({ action: 'chapter-put', id: 's1-c1', sourceId: 's1', chunks: ['One.'] }, 'jafar');
+  await call({ action: 'chapter-put', id: 's1-c2', sourceId: 's1', chunks: ['Two.'] }, 'jafar');
+  const stored = () => Object.keys(JSON.parse(fs.readFileSync(path.join(dir, '.data_store.json'), 'utf-8'))).filter(k => k.startsWith('chapter:'));
+  assert.deepEqual(stored().sort(), ['chapter:jafar:s1-c1', 'chapter:jafar:s1-c2']);
+
+  await call({ action: 'sync', since: first.body.rev, storeId: first.body.storeId, changes: { chapters: [chapter('s1-c1', { isDeleted: true, updatedAt: '2026-10-16T11:00:00.000Z' })] } }, 'jafar');
+  assert.deepEqual(stored(), ['chapter:jafar:s1-c2']);
+
+  // A text left behind by a chapter deleted before this was done.
+  await call({ action: 'chapter-put', id: 's1-c1', sourceId: 's1', chunks: ['One.'] }, 'jafar');
+  const usage = await call({ action: 'storage-usage' }, 'jafar');
+  assert.equal(usage.body.removedTexts, 1);
+  assert.equal(usage.body.chapters, 1);
+  assert.deepEqual(stored(), ['chapter:jafar:s1-c2']);
+});
+
 test('an edited text replaces the old one on the server, and a late older edit does not undo it', async () => {
   setupServer();
   await call({ action: 'auth-register', username: 'jafar', password: 'long-enough-password' });
@@ -323,9 +344,9 @@ test('the usage page reads the sizes kept on the server, from a file or in one R
     const kv = await call({ action: 'storage-usage' }, 'jafar');
     assert.equal(kv.status, 200);
     const { parts, ...sizes } = kv.body;
-    assert.deepEqual(sizes, { backend: 'redis', recordBytes: 100, chapters: 2, chapterBytes: 500, translationEmail: false });
+    assert.deepEqual(sizes, { backend: 'redis', recordBytes: 100, chapters: 2, chapterBytes: 500, removedTexts: 1, translationEmail: false });
     assert.deepEqual(parts, [{ name: 'chapters', bytes: 68, rows: 4, deleted: 1 }], "the record's parts come from the same read");
-    assert.deepEqual(requests, ['https://kv.example', 'https://kv.example/pipeline']);
+    assert.deepEqual(requests, ['https://kv.example', 'https://kv.example/pipeline', 'https://kv.example'], 'then the deleted chapter\'s text is removed');
   } finally {
     globalThis.fetch = realFetch;
     delete process.env.KV_REST_API_URL;

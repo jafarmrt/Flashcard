@@ -15,6 +15,7 @@ import {
   type PodcastMinutes, type PodcastScenario,
 } from '../../services/podcast';
 import { liveEpisodes } from '../../services/podcastStore';
+import { heardToday } from '../../services/heardToday';
 import { deleteEpisodeAudio, hasEpisodeAudio, readEpisodeAudio, renderEpisodeAudio, saveEpisodeAudio } from '../../services/podcastAudio';
 import type { ReadAloudVoice } from '../../services/readAloud';
 import { withAiVoice } from '../driving/useDriveAudio';
@@ -79,7 +80,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
 
   // --- Making an episode ---------------------------------------------------
   const make = async () => {
-    const chosen = pickPodcastWords(liveCards, practice, minutes);
+    const chosen = pickPodcastWords(liveCards, practice, minutes, new Date(), heardToday());
     if (chosen.length === 0) { setMessage('کارتی برای ساختن پادکست نیست.'); return; }
     setMessage('');
     setMaking({ done: 0, total: 3 });

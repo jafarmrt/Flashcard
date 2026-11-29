@@ -96,7 +96,7 @@ const App: React.FC = () => {
         handleNavigate, handleRenameDeck, handleDeleteDeck, handleLogin, handleRegister, handleLogout,
         updateSettings, studyCards,
         handleCompleteCardDetails, handleAutoFixCards, handleStopAutoFix, autoFixProgress,
-        handleCloseAutoFixReport, handleSaveExtractedCards, previousViewRef,
+        handleCloseAutoFixReport, handleSaveExtractedCards, openFrom, backTo,
         syncStatus, lastSyncTimestamp, lastSyncErrorText, pendingQuizCardIds,
         handleSync, recheckHealth, handleStartHardQuiz, clearPendingQuiz,
         studyMode, studySourceId, studyLogs, studySessionId, sources, chapters, occurrences,
@@ -332,7 +332,7 @@ const App: React.FC = () => {
                     onStudyCards={list => handleStartCustomStudy(list)}
                     onOpenPodcast={() => handleNavigate('PODCAST')}
                     onHeardCards={ids => { void handleHeardCards(ids); }}
-                    onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'DRIVING' ? previousViewRef.current : 'TODAY')}
+                    onExit={() => setView(backTo('DRIVING', 'TODAY'))}
                 />;
             case 'PODCAST':
                 return <PodcastView
@@ -348,7 +348,7 @@ const App: React.FC = () => {
                     onSavePosition={handleSavePodcastPosition}
                     onHeardCards={ids => { void handleHeardCards(ids); }}
                     onFlagCard={id => updateSettings({ driveFlaggedCardIds: Array.from(new Set([...(settings.driveFlaggedCardIds || []), id])) })}
-                    onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'PODCAST' ? previousViewRef.current : 'TODAY')}
+                    onExit={() => setView(backTo('PODCAST', 'TODAY'))}
                 />;
             case 'STUDY':
                 return <StudyView
@@ -400,10 +400,10 @@ const App: React.FC = () => {
                     onRestoreBackup={handleRestoreBackup}
                     onResetApp={handleResetApp}
                     onDeleteAllCards={handleDeleteAllCards}
-                    onNavigateToChangelog={() => setView('CHANGELOG')}
-                    onNavigateToProfile={() => setView('PROFILE')}
-                    onNavigateToUsage={() => setView('USAGE')}
-                    onNavigateToDiagnostics={() => { previousViewRef.current = 'SETTINGS'; setView('DIAGNOSTICS'); }}
+                    onNavigateToChangelog={() => handleNavigate('CHANGELOG')}
+                    onNavigateToProfile={() => handleNavigate('PROFILE')}
+                    onNavigateToUsage={() => handleNavigate('USAGE')}
+                    onNavigateToDiagnostics={() => handleNavigate('DIAGNOSTICS')}
                     currentUser={currentUser}
                     onLogout={handleLogout}
                 />;
@@ -416,7 +416,7 @@ const App: React.FC = () => {
                     health={health}
                     onSyncNow={handleSync}
                     onRecheckHealth={recheckHealth}
-                    onBack={() => setView(previousViewRef.current && previousViewRef.current !== 'DIAGNOSTICS' ? previousViewRef.current : 'SETTINGS')}
+                    onBack={() => setView(backTo('DIAGNOSTICS', 'SETTINGS'))}
                 />;
             case 'DECKS':
                 return <DeckList
@@ -458,8 +458,8 @@ const App: React.FC = () => {
                     decks={visibleDecks}
                     existingThemes={existingThemes}
                     onSave={handleSaveCard}
-                    onCancel={() => setView(previousViewRef.current)}
-                    onDelete={editingCard ? async () => { await handleDeleteCards([editingCard.id]); setView(previousViewRef.current); } : undefined}
+                    onCancel={() => setView(backTo('FORM', 'LIST'))}
+                    onDelete={editingCard ? async () => { await handleDeleteCards([editingCard.id]); setView(backTo('FORM', 'LIST')); } : undefined}
                     initialDeckName={editingCardDeckName}
                     showToast={showToast}
                     sources={cardSources}
@@ -467,17 +467,17 @@ const App: React.FC = () => {
                     audioOptions={pronunciationOptions(settings)}
                 />;
             case 'STATS':
-                return <StatsView cards={visibleFlashcards} sources={sources} occurrences={occurrences} chapters={chapters} knownWords={knownWords} userLevel={settings.userLevel}
+                return <StatsView cards={visibleFlashcards} sources={sources} occurrences={occurrences} chapters={chapters} knownWords={knownWords} userLevel={settings.userLevel} studyLessons={studyLessons} practice={practice}
                     onReviewCards={ids => { handleReviewCards(ids, 'STATS'); }} onOpenSource={handleOpenSource} />;
             case 'USAGE':
-                return <UsageView cards={visibleFlashcards} onBack={() => setView('SETTINGS')} />;
+                return <UsageView cards={visibleFlashcards} onBack={() => setView(backTo('USAGE', 'SETTINGS'))} />;
             case 'CHANGELOG':
-                return <ChangelogView onBack={() => setView('SETTINGS')} />;
+                return <ChangelogView onBack={() => setView(backTo('CHANGELOG', 'SETTINGS'))} />;
             case 'PROFILE':
                 return <ProfileView
                     userProfile={userProfile}
                     onSave={handleSaveProfile}
-                    onBack={() => setView('SETTINGS')}
+                    onBack={() => setView(backTo('PROFILE', 'SETTINGS'))}
                 />;
             case 'BULK_ADD':
                 return <BulkAddView

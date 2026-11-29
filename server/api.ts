@@ -293,14 +293,29 @@ async function keysBytes(keys: string[]): Promise<number[]> {
   return out;
 }
 
-export async function storageUsage(username: string): Promise<{ backend: 'redis' | 'file'; recordBytes: number; parts: RecordPart[]; chapters: number; chapterBytes: number; translationEmail: boolean }> {
+// The texts of deleted chapters: a deleted chapter never comes back under
+// its id (a restored one gets a new id and uploads its text again), so its
+// text on the server is only taking room.
+const deletedChapterIds = (data: any): string[] => (data?.chapters || [])
+  .filter((c: any) => c && c.isDeleted && typeof c.id === 'string' && CHAPTER_ID.test(c.id))
+  .map((c: any) => c.id);
+
+export async function storageUsage(username: string): Promise<{ backend: 'redis' | 'file'; recordBytes: number; parts: RecordPart[]; chapters: number; chapterBytes: number; removedTexts: number; translationEmail: boolean }> {
   const user = await getUser(username);
   const ids: string[] = (user?.data?.chapters || [])
     .filter((c: any) => c && !c.isDeleted && typeof c.id === 'string' && CHAPTER_ID.test(c.id))
     .map((c: any) => c.id);
-  const [recordBytes, ...chapterSizes] = await keysBytes([getUserKey(username), ...ids.map(id => chapterKey(username, id))]);
-  const chapterBytes = chapterSizes.reduce((a, b) => a + b, 0);
+  // Texts left by chapters deleted before 7.32.0 are removed when the usage
+  // is looked at (a page opened now and then); their sizes come in the same
+  // request as the others.
+  const gone = deletedChapterIds(user?.data);
+  const [recordBytes, ...sizes] = await keysBytes([getUserKey(username), ...[...ids, ...gone].map(id => chapterKey(username, id))]);
+  const chapterBytes = sizes.slice(0, ids.length).reduce((a, b) => a + b, 0);
+  const leftOver = gone.filter((_, n) => sizes[ids.length + n] > 0);
+  for (const id of leftOver) await delKey(chapterKey(username, id));
+  const removedTexts = leftOver.length;
   return {
+    removedTexts,
     backend: kvConfig() ? 'redis' : 'file',
     recordBytes,
     parts: recordBreakdown(user?.data),
@@ -1029,10 +1044,15 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
           // one has, starts over from the beginning.
           const reset = (typeof payload.storeId === 'string' && payload.storeId !== store.storeId) || since > store.rev;
           const revBefore = store.rev;
+          const wasDeleted = new Set(deletedChapterIds(store));
           const echo = applyChanges(store, payload.changes);
           if (upgraded || store.rev !== revBefore) {
             user.data = store;
             await setUser(user);
+          }
+          // A chapter deleted in this sync takes its text off the server too.
+          for (const id of deletedChapterIds(store)) {
+            if (!wasDeleted.has(id)) await delKey(chapterKey(signedInUser!, id)).catch(e => console.warn('Removing a deleted chapter\'s text failed:', e));
           }
           return { storeId: store.storeId, reset, ...changesSince(store, reset ? 0 : since, echo) };
         });

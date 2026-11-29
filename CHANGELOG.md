@@ -9,6 +9,16 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.32.0] - 2026-11-29 - Your Data, Kept Right
+- **Settings merge between devices:** Each setting now keeps the time it was changed, and two devices that changed different settings both keep their change. Before, the device that changed any setting last replaced all of them, so a word marked «نشان» while driving could be lost to a theme changed on the laptop.
+- **Type size per device:** The reader's type size is no longer copied between devices: the phone and the laptop each keep their own.
+- **Backups hold settings and profile:** The backup file now also holds your settings (never your keys) and your profile. Restoring fills only what this device has not set; nothing you set here is replaced.
+- **Deleted means gone:** A deleted note, translation, theme exercise or lesson keeps none of its text in your account (only the mark that it was deleted, so every device deletes it too). A deleted book's chapter texts are removed from the server, and texts left there by books deleted before are removed when you open «گزارش مصرف».
+- **Another account on this browser:** When someone else signs in here, the last account's AI voice of its books, podcast files, "what happened so far", error log and reminders are cleared too, not only its data.
+- **«پیشرفت» counts your practice:** A new panel shows the last 30 days' lessons and their minutes, how often your first answer in quizzes and listening was right, and how many reviews were done in the app, in lessons and in Telegram.
+- **Back goes back:** «برگشت» on a screen now returns to the screen you opened it from: «نمایه» and «تغییرات نسخه‌ها» opened from «من» go back to «من», and leaving driving after editing a card no longer lands on «امروز».
+- **Smaller:** Words heard in the podcast or while driving are kept on this device for the day, not as rows in your account; "what happened so far" keeps the newest 20.
+
 ## [7.31.0] - 2026-11-29 - Reading Without Wrong Turns
 - **«ادامه» goes on where you are:** After finishing a section, «ادامه» now opens the next unfinished section after it, in the same chapter and then in the chapters after; only then one you skipped before it. It used to send you back to the first unfinished chapter, a preface you never meant to read.
 - **Your card only for the same word:** A word in a book is no longer taken for another word's card because it looks like one of its forms: «ground» is not «grind», «evening» is not «even», «seed» is not «see», «news» is not «new». The card's part of speech decides which endings count. This also holds for the colour under carded words, the meaning written above them, and saving a word (a «ground» card is made, not added to «grind»).

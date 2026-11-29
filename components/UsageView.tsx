@@ -20,6 +20,7 @@ interface ServerStorage {
     parts?: { name: string; bytes: number; rows: number; deleted: number }[]; // what the record is made of (server/syncStore recordBreakdown)
     chapters: number;
     chapterBytes: number;
+    removedTexts?: number; // texts of deleted chapters just removed from the server
     translationEmail: boolean;
 }
 
@@ -338,7 +339,8 @@ export const UsageView: React.FC<UsageViewProps> = ({ cards, onBack }) => {
                     <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/50 p-3">
                         <dt className="text-ink-muted dark:text-slate-400">روی سرور ({server ? (server.backend === 'redis' ? ltr('Upstash Redis') : 'فایل سرور') : '…'})</dt>
                         <dd className="mt-1 text-ink dark:text-white">
-                            {server ? <>کارت‌ها و تنظیمات: <b>{size(server.recordBytes)}</b><br />متن {fa(server.chapters)} فصل: <b>{size(server.chapterBytes)}</b></>
+                            {server ? <>کارت‌ها و تنظیمات: <b>{size(server.recordBytes)}</b><br />متن {fa(server.chapters)} فصل: <b>{size(server.chapterBytes)}</b>
+                                {server.removedTexts ? <><br /><span className="text-emerald-700 dark:text-emerald-300">متن {fa(server.removedTexts)} فصل حذف‌شده از سرور پاک شد.</span></> : null}</>
                                 : serverError ? <span className="text-red-600 dark:text-red-300">{serverError}</span> : '…'}
                         </dd>
                     </div>

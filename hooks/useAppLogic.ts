@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Flashcard, Deck, Settings, StudySessionOptions, UserProfile, UserAchievement, ExtractedWordCard, StudyLog, Source, Chapter, ChapterText, Occurrence, KnownWord, PracticeAnswer, SavedThemeExercise, SavedStudyLesson, PodcastEpisode, LessonDuration, PerformanceRating, SpeechAttempt, TextNote } from '../types';
 import { clearAccountData, db } from '../services/localDBService';
+import { clearAccountCaches } from '../services/accountCaches';
 import { belongsToAnother, localOwner, OWNER_KEY } from '../services/localOwner';
 import { APP_VERSION, RELEASES } from '../services/appVersion';
 import { unseenReleases } from '../services/changelog';
@@ -23,9 +24,10 @@ import {
 } from '../services/syncRunner';
 import { deviceSyncDeps, readLocalRows, SYNC_DB_TABLES } from '../services/localSync';
 import { MAX_EPISODES, olderThanKept, removedEpisode } from '../services/podcastStore';
-import { heardAnswers } from '../services/practiceLog';
+import { noteHeard } from '../services/heardToday';
+import { removedLesson, removedNote, removedThemeExercise } from '../services/removedRows';
 import { answerCard, bringBack, isDue, isNewCard } from '../services/srsService';
-import { applyIncomingSettings, toSyncedSettings } from '../services/settingsSync';
+import { applyIncomingSettings, stampChanges, toSyncedSettings } from '../services/settingsSync';
 import { applyServerKeys, localKeyEntries, markKeyChanges, withoutKeys } from '../services/keySync';
 import { convertToCSV, downloadCSV, parseCollocations, parseCSV, parseKind, splitList } from '../services/csvService';
 import { freeEnrich, FreeEnrichment } from '../services/freeExtractionService';
@@ -158,7 +160,15 @@ export const useAppLogic = () => {
   // A card edited on top of the current screen (see openCardEditor)
   const [overlayEdit, setOverlayEdit] = useState<{ card: Flashcard; onDone?: (saved: Flashcard | null) => void } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const previousViewRef = useRef<View>('TODAY');
+  // Where each screen was opened from, for its back button. One shared
+  // "previous screen" was overwritten when screens nested (driving, then a
+  // card's form, then back: leaving driving went to Today).
+  const cameFrom = useRef<Partial<Record<View, View>>>({});
+  const openFrom = (target: View, from: View = view) => { if (from !== target) cameFrom.current[target] = from; };
+  const backTo = (from: View, fallback: View): View => {
+    const to = cameFrom.current[from];
+    return to && to !== from ? to : fallback;
+  };
   
   // Auth State
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -257,6 +267,7 @@ export const useAppLogic = () => {
     const owner = localOwner((await db.meta.get(OWNER_KEY))?.value, (await db.meta.get('sync'))?.value);
     if (belongsToAnother(owner, username)) {
       await clearAccountData();
+      await clearAccountCaches();
       lastSyncedFingerprint.current = null;
     }
     await db.meta.put({ key: OWNER_KEY, value: username });
@@ -626,9 +637,9 @@ export const useAppLogic = () => {
 
 
   const updateSettings = (changes: Partial<Settings>) => {
-      const newSettings = { ...changes, updatedAt: new Date().toISOString() };
+      const now = new Date().toISOString();
       setSettings(prev => {
-          const updated: Settings = { ...prev, ...newSettings };
+          const updated: Settings = { ...prev, ...stampChanges(prev, changes, now) };
           // A key typed or removed here goes to the server, and from there
           // to the other devices, with the next sync.
           const keysChanged = markKeyChanges(prev, updated);
@@ -639,13 +650,13 @@ export const useAppLogic = () => {
   }
 
   const handleAddCard = () => {
-    previousViewRef.current = view;
+    openFrom('FORM');
     setEditingCard(null);
     setView('FORM');
   };
 
   const handleEditCard = (card: Flashcard) => {
-    previousViewRef.current = view;
+    openFrom('FORM');
     setEditingCard(card);
     setView('FORM');
   };
@@ -728,7 +739,7 @@ export const useAppLogic = () => {
     }
     await fetchData();
     setEditingCard(null);
-    setView(previousViewRef.current);
+    setView(backTo('FORM', 'LIST'));
   };
 
   // Editing a card on top of the current screen (a review, a book's check
@@ -875,6 +886,8 @@ export const useAppLogic = () => {
       decks: local.decks, cards: local.cards, sources: local.sources, chapters: local.chapters, occurrences: local.occurrences,
       knownWords: local.knownWords, speechAttempts: local.speechAttempts, notes: local.notes || [], practice: local.practice || [], themeExercises: local.themeExercises || [], studyLessons: local.studyLessons || [], podcastEpisodes: local.podcastEpisodes || [], studyHistory: local.logs,
       chapterTexts: await db.chapterTexts.toArray(),
+      settings: local.settings as Partial<Settings> | undefined,
+      profile: local.profile,
     };
   };
 
@@ -928,6 +941,7 @@ export const useAppLogic = () => {
       c.studyLessons && `${fa(c.studyLessons)} جلسهٔ آموزشی`,
       c.podcastEpisodes && `${fa(c.podcastEpisodes)} قسمت پادکست`,
       c.studyHistory && `${fa(c.studyHistory)} مرور ثبت‌شده`,
+      c.settings && 'تنظیمات و نمایه',
     ].filter(Boolean).join('، ');
     if (!window.confirm(`از این پشتیبان برمی‌گردد: ${parts || 'متن فصل‌ها'}.\nچیزی پاک یا جایگزین نمی‌شود. ادامه؟`)) return;
     try {
@@ -935,7 +949,12 @@ export const useAppLogic = () => {
         for (const table of SYNC_TABLES) if (plan.rows[table].length) await SYNC_DB_TABLES[table].bulkPut(plan.rows[table]);
         if (plan.studyHistory.length) await db.studyHistory.bulkAdd(plan.studyHistory);
         if (plan.chapterTexts.length) await db.chapterTexts.bulkPut(plan.chapterTexts);
+        if (plan.profile) {
+          const here = await db.userProfile.get(1);
+          await db.userProfile.put({ ...(here || { id: 1 }), ...plan.profile, id: 1, profileLastUpdated: new Date().toISOString() });
+        }
       });
+      if (plan.settings) updateSettings(plan.settings);
       await fetchData();
       showToast('پشتیبان برگردانده شد؛ با همگام‌سازی بعدی به دستگاه‌های دیگر هم می‌رسد.');
       mergeWithCloud().catch(error => console.warn('Sync after restore failed:', error));
@@ -1406,15 +1425,9 @@ export const useAppLogic = () => {
     }
   };
 
-  // Words played to the learner (podcast, driving): one "heard" practice row
-  // a card a day (services/practiceLog heardAnswers).
-  const handleHeardCards = async (cardIds: string[]) => {
-    try {
-      await handleSavePractice(heardAnswers(cardIds, await db.practice.toArray()));
-    } catch (error) {
-      console.warn('Saving the heard words failed:', error);
-    }
-  };
+  // Words played to the learner (podcast, driving), kept on this device for
+  // today (services/heardToday).
+  const handleHeardCards = async (cardIds: string[]) => { noteHeard(cardIds); };
 
   // A slip outside a review: a wrong choice in a quiz or a drill, a word not
   // caught in listening, a carded word looked up again while reading. The
@@ -1461,8 +1474,10 @@ export const useAppLogic = () => {
 
   // A note or a kept translation on a book: added, changed, or removed
   // (isDeleted); it syncs like the rest of the account.
+  // A deleted note keeps none of its words (services/removedRows).
   const handleSaveNote = async (note: TextNote) => {
-    const row = { ...note, updatedAt: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const row = note.isDeleted ? removedNote(note, now) : { ...note, updatedAt: now };
     await db.notes.put(row);
     setNotes(prev => [...prev.filter(n => n.id !== row.id), row]);
   };
@@ -1555,7 +1570,7 @@ export const useAppLogic = () => {
       themeExercises.find(e => e.id === exerciseId) || (await db.themeExercises.get(exerciseId));
     if (!existing || existing.isDeleted) return;
     const nowIso = new Date().toISOString();
-    const row: SavedThemeExercise = { ...existing, isDeleted: true, updatedAt: nowIso };
+    const row: SavedThemeExercise = removedThemeExercise(existing, nowIso);
     await db.themeExercises.put(row);
     setThemeExercises(prev => prev.map(e => (e.id === row.id ? row : e)));
   };
@@ -1574,7 +1589,7 @@ export const useAppLogic = () => {
       studyLessons.find(l => l.id === lessonId) || (await db.studyLessons.get(lessonId));
     if (!existing || existing.isDeleted) return;
     const nowIso = new Date().toISOString();
-    const row: SavedStudyLesson = { ...existing, isDeleted: true, updatedAt: nowIso };
+    const row: SavedStudyLesson = removedLesson(existing, nowIso);
     await db.studyLessons.put(row);
     setStudyLessons(prev => prev.map(l => (l.id === row.id ? row : l)));
   };
@@ -1776,13 +1791,8 @@ export const useAppLogic = () => {
         setActiveSourceId(null);
         setActiveChapterId(null);
         setView('TEXTS');
-    } else if (newView === 'DIAGNOSTICS') {
-        if (view !== 'DIAGNOSTICS') previousViewRef.current = view;
-        setView('DIAGNOSTICS');
-    } else if (newView === 'DRIVING') {
-        if (view !== 'DRIVING') previousViewRef.current = view;
-        setView('DRIVING');
     } else {
+        openFrom(newView);
         setView(newView);
     }
   }
@@ -2153,7 +2163,7 @@ export const useAppLogic = () => {
       studyDeckId, studyCards, studySessionId, isStudySetupModalOpen, studyMode, studySourceId, studyLogs, dbStatus, apiStatus,
       sources, chapters, occurrences, activeSourceId, activeChapterId, activeChunk, knownWords, speechAttempts, handleSaveSpeechAttempt, notes, handleSaveNote, sectionReview,
       freeDictApiStatus, mwDictApiStatus, settings, userProfile,
-      previousViewRef, autoFixProgress, autoFixReport, extrasProgress,
+      openFrom, backTo, autoFixProgress, autoFixReport, extrasProgress,
       overlayEdit, openCardEditor, closeCardEditor, saveOverlayEdit,
       // Handlers
       setView, showToast, handleSync, recheckHealth, handleStartHardQuiz, clearPendingQuiz: () => setPendingQuizCardIds(null),

@@ -113,3 +113,8 @@ export const hasEpisodeAudio = async (key: string): Promise<boolean> => {
 export const deleteEpisodeAudio = async (episodeId: string): Promise<void> => {
   try { await store()?.files.where('episodeId').equals(episodeId).delete(); } catch { /* nothing kept */ }
 };
+
+// Every episode's file, when another account signs in on this browser.
+export const clearEpisodeAudio = async (): Promise<void> => {
+  await store()?.files.clear();
+};

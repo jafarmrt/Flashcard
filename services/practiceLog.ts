@@ -95,10 +95,5 @@ export const mistakeSummary = (answers: PracticeAnswer[], cards: Flashcard[], to
 export const heardOn = (answers: PracticeAnswer[], day: string): Set<string> =>
   new Set(answers.filter(a => a.kind === 'heard' && !a.isDeleted && a.day === day).map(a => a.cardId));
 
-// "Heard" rows for the cards not yet heard today: one a card a day is
-// enough to tell a review later that day that the answer was just heard,
-// and to keep the next podcast from repeating them.
-export const heardAnswers = (cardIds: string[], answers: PracticeAnswer[], now: Date = new Date()): PracticeAnswer[] => {
-  const already = heardOn(answers, dayString(now));
-  return [...new Set(cardIds)].filter(id => !already.has(id)).map(cardId => newPracticeAnswer({ cardId, kind: 'heard', right: true }, now));
-};
+// (7.30.0 wrote a "heard" row a card a day; since 7.32.0 the words heard
+// today stay on the device, services/heardToday.)

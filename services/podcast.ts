@@ -36,14 +36,17 @@ const wordsFor = (minutes: PodcastMinutes) => (minutes === 20 ? 14 : 10);
 // weakest learned), so the car repeats what is closest to being forgotten.
 // Words heard today (an earlier episode, driving) are left for another day
 // while enough others remain: a second episode repeated the first's words.
+// `heardHere`: the words heard today on this device (services/heardToday);
+// rows of kind "heard" written by 7.30.0 count too.
 export const pickPodcastWords = (
   cards: Flashcard[],
   practice: PracticeAnswer[],
   minutes: PodcastMinutes,
   now: Date = new Date(),
+  heardHere: Set<string> = new Set(),
 ): Flashcard[] => {
   const count = wordsFor(minutes);
-  const heard = heardOn(practice, dayString(now));
+  const heard = new Set([...heardOn(practice, dayString(now)), ...heardHere]);
   const fresh = pickLessonCards(cards.filter(c => !heard.has(c.id)), practice, count, 4, now);
   if (fresh.length >= count || heard.size === 0) return fresh;
   const taken = new Set(fresh.map(c => c.id));
