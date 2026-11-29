@@ -51,6 +51,7 @@ const PART_NAME: Record<string, string> = {
     studyHistory: 'تاریخچهٔ مرورها', cards: 'کارت‌ها', practice: 'پاسخ‌های تمرین', occurrences: 'جای واژه‌ها در متن',
     chapters: 'فهرست فصل‌ها', sources: 'کتاب‌ها و متن‌ها', speechAttempts: 'تمرین‌های تلفظ', notes: 'یادداشت‌ها',
     knownWords: 'واژه‌های «بلدم»', decks: 'دسته‌ها', themeExercises: 'تمرین‌های موضوعی', studyLessons: 'جلسه‌های آموزشی',
+    podcastEpisodes: 'قسمت‌های پادکست',
     settings: 'تنظیمات', userProfile: 'نمایه', userAchievements: 'دستاوردهای قدیمی',
 };
 

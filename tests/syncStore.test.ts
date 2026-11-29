@@ -59,10 +59,33 @@ test('the newer edit wins, deletes stick and finished sections add up', () => {
     chapters: [{ id: 'c1', sourceId: 's', order: 1, title: 'One', chunkCount: 5, wordCount: 900, completed: [3], createdAt: T0, updatedAt: T0 }],
   });
   const a = store.cards.find(c => c.id === 'a')!;
-  assert.equal(a.back, 'new');
-  assert.equal(a.isDeleted, true);
+  assert.equal(a.isDeleted, true, 'a delete sticks even under a newer edit');
+  assert.equal(a.updatedAt, T2);
+  assert.equal(a.back, '', 'and keeps nothing of the card');
   assert.deepEqual(store.chapters[0].completed, [0, 1, 3]);
   assert.ok(!echo.rows.has('cards:a'), 'the device gets the merged card back');
+});
+
+test('deleted rows stored before keep nothing, and go back to the devices emptied', () => {
+  const store = fresh();
+  applyChanges(store, {
+    cards: [card('a', { back: 'سیب', notes: 'a long note' }), card('b', { back: 'به' })],
+    notes: [{ id: 'n1', sourceId: 's', chapterId: 'c', chunk: 0, kind: 'comment', from: 0, to: 1, quote: 'two words', text: 'secret', createdAt: T0, updatedAt: T0 }],
+  });
+  // As an older server kept them: deleted, with everything in them.
+  store.cards[0] = { ...store.cards[0], isDeleted: true, updatedAt: T1 };
+  store.notes[0] = { ...store.notes[0], isDeleted: true, updatedAt: T1 };
+  const before = store.rev;
+  applyChanges(store, {});
+  const a = store.cards.find(c => c.id === 'a')!;
+  assert.deepEqual([a.back, a.notes, a.isDeleted, a.updatedAt], ['', undefined, true, T1]);
+  assert.deepEqual([store.notes[0].text, store.notes[0].quote], ['', '']);
+  assert.equal(store.cards.find(c => c.id === 'b')!.back, 'به', 'a live card is left alone');
+  const sent = changesSince(store, before, null);
+  assert.deepEqual(sent.changes.cards?.map(c => [c.id, c.back]), [['a', '']]);
+  assert.equal(store.rev, before + 2);
+  applyChanges(store, {});
+  assert.equal(store.rev, before + 2, 'once');
 });
 
 test('the first download comes in pages', () => {

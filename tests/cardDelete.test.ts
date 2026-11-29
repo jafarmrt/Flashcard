@@ -13,11 +13,11 @@ test('only live cards that were asked for are deleted, each once', () => {
   assert.deepEqual(cardsToDelete(cards, []), []);
 });
 
-test('a deleted card keeps its content and gets a new time, so the sync carries it', () => {
-  const [row] = markDeleted([card('a', 'apple', { back: 'سیب', updatedAt: '2026-01-01T00:00:00Z' })], '2026-10-31T10:00:00Z');
+test('a deleted card keeps nothing of what it held and gets a new time, so the sync carries it', () => {
+  const [row] = markDeleted([card('a', 'apple', { back: 'سیب', notes: 'n', definition: ['d'], collocations: [{ phrase: 'p' }] as any, updatedAt: '2026-01-01T00:00:00Z' })], '2026-10-31T10:00:00Z');
   assert.equal(row.isDeleted, true);
   assert.equal(row.updatedAt, '2026-10-31T10:00:00Z');
-  assert.equal(row.back, 'سیب');
+  assert.deepEqual([row.id, row.deckId, row.front, row.back, row.notes, row.definition, row.collocations], ['a', 'd', '', '', undefined, undefined, undefined]);
 });
 
 test('the confirmation names a few words and counts the rest', () => {
