@@ -9,6 +9,9 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.27.0] - 2026-11-29 - What Your Account Is Made Of
+- **The size of each part of your account:** «گزارش مصرف» › «حجم داده‌ها» now shows what the account's record on the server is made of: the review history, cards, practice answers, where words appear in your texts and the rest, each with its size, its share, its rows and how many of them are deleted. How the account is stored will be changed by what actually takes the room.
+
 ## [7.26.0] - 2026-11-28 - Errors You Can Send
 - **«گزارش خطاهای برنامه»:** Every error the app runs into on this device (a failed sync or save, an AI or dictionary call that went wrong, anything unexpected) is now kept, up to 100, newest first, a repeated one counted instead of listed again. They are on «وضعیت و عیب‌یابی», and «کپی گزارش برای ارسال» copies them as one plain-text report to paste in a message. They stay on this device unless you send them; «پاک کردن فهرست» clears them.
 - **For development:** The browser's side of the sync (reading this device's rows, writing what the server sends) moved out of the app's main logic into a module of its own, unchanged.

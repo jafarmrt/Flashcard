@@ -6,7 +6,7 @@ import { clampWords, cleanTz, handleUpdate, newLinkCode, runDaily, sendReading, 
 import { freeEnrich, freeTranslate, lookupFrequencies } from './freeLookup.js';
 import { lookupChain, lookupSingle, mwKey } from './dictionaries.js';
 import { cleanDictionaryRequest, DEFAULT_DICTIONARY_ORDER, DICTIONARY_IDS, DictionaryRequest, dictionarySignature } from '../services/dictionaryCatalog.js';
-import { applyChanges, changesSince, upgradeStore } from './syncStore.js';
+import { applyChanges, changesSince, recordBreakdown, upgradeStore, type RecordPart } from './syncStore.js';
 import { checkPublicHost, fetchPublicPage, PageFetchError } from './pageFetch.js';
 import { AiRequestError, ANTHROPIC_URL, anthropicHeaders, anthropicReply, anthropicRequestBody, openAiRequestBody } from './aiRequests.js';
 import { packChapter, unpackChapter } from './chapterText.js';
@@ -293,7 +293,7 @@ async function keysBytes(keys: string[]): Promise<number[]> {
   return out;
 }
 
-export async function storageUsage(username: string): Promise<{ backend: 'redis' | 'file'; recordBytes: number; chapters: number; chapterBytes: number; translationEmail: boolean }> {
+export async function storageUsage(username: string): Promise<{ backend: 'redis' | 'file'; recordBytes: number; parts: RecordPart[]; chapters: number; chapterBytes: number; translationEmail: boolean }> {
   const user = await getUser(username);
   const ids: string[] = (user?.data?.chapters || [])
     .filter((c: any) => c && !c.isDeleted && typeof c.id === 'string' && CHAPTER_ID.test(c.id))
@@ -303,6 +303,7 @@ export async function storageUsage(username: string): Promise<{ backend: 'redis'
   return {
     backend: kvConfig() ? 'redis' : 'file',
     recordBytes,
+    parts: recordBreakdown(user?.data),
     chapters: ids.length,
     chapterBytes,
     translationEmail: !!process.env.MYMEMORY_EMAIL, // a larger free translation quota

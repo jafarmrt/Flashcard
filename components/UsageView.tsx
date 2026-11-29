@@ -17,6 +17,7 @@ interface UsageViewProps {
 interface ServerStorage {
     backend: 'redis' | 'file';
     recordBytes: number;
+    parts?: { name: string; bytes: number; rows: number; deleted: number }[]; // what the record is made of (server/syncStore recordBreakdown)
     chapters: number;
     chapterBytes: number;
     translationEmail: boolean;
@@ -43,6 +44,14 @@ const TASK_NAME: Record<string, string> = {
 const ltr = (s: string) => `⁨${s}⁩`;
 const serviceName = (s: string) => SERVICE_NAME[s] || ltr(s);
 const makerName = (s: string) => MAKER_NAME[s] || ltr(s);
+
+// Persian names of the record's parts.
+const PART_NAME: Record<string, string> = {
+    studyHistory: 'تاریخچهٔ مرورها', cards: 'کارت‌ها', practice: 'پاسخ‌های تمرین', occurrences: 'جای واژه‌ها در متن',
+    chapters: 'فهرست فصل‌ها', sources: 'کتاب‌ها و متن‌ها', speechAttempts: 'تمرین‌های تلفظ', notes: 'یادداشت‌ها',
+    knownWords: 'واژه‌های «بلدم»', decks: 'دسته‌ها', themeExercises: 'تمرین‌های موضوعی', studyLessons: 'جلسه‌های آموزشی',
+    settings: 'تنظیمات', userProfile: 'نمایه', userAchievements: 'دستاوردهای قدیمی',
+};
 
 const size = (bytes: number) => {
     if (bytes < 1024) return `${fa(bytes)} بایت`;
@@ -340,6 +349,31 @@ export const UsageView: React.FC<UsageViewProps> = ({ cards, onBack }) => {
                         </dd>
                     </div>
                 </dl>
+                {server?.parts && server.parts.length > 0 && (
+                    <>
+                        <h3 className="mt-5 font-bold text-ink dark:text-white">کارت‌ها و تنظیمات از چه ساخته شده</h3>
+                        <table className="mt-2 w-full text-sm">
+                            <thead>
+                                <tr className="text-right text-ink-muted dark:text-slate-400">
+                                    <th className="font-medium py-1">بخش</th>
+                                    <th className="font-medium py-1">حجم</th>
+                                    <th className="font-medium py-1">ردیف</th>
+                                    <th className="font-medium py-1">حذف‌شده</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                                {server.parts.filter(p => p.bytes >= 1024).map(p => (
+                                    <tr key={p.name}>
+                                        <td className="py-1.5">{PART_NAME[p.name] || <bdi dir="ltr" className="font-en">{p.name}</bdi>}</td>
+                                        <td className="py-1.5 tabular-nums">{size(p.bytes)} <span className="text-xs text-ink-muted dark:text-slate-400">({fa(Math.round((p.bytes / Math.max(1, server.recordBytes)) * 100))}٪)</span></td>
+                                        <td className="py-1.5 tabular-nums">{p.rows ? fa(p.rows) : '—'}</td>
+                                        <td className="py-1.5 tabular-nums">{p.deleted ? fa(p.deleted) : '—'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </>
+                )}
             </Panel>
         </div>
     );
