@@ -1063,7 +1063,7 @@ export const useAppLogic = () => {
     try {
       const now = new Date().toISOString();
       await (db as any).transaction('rw', db.flashcards, db.decks, async () => {
-        await db.flashcards.filter(c => !c.isDeleted).modify({ isDeleted: true, updatedAt: now });
+        await db.flashcards.bulkPut(markDeleted(await db.flashcards.filter(c => !c.isDeleted).toArray(), now));
         await db.decks.filter(d => !d.isDeleted && d.id !== 'default').modify({ isDeleted: true, updatedAt: now });
       });
       await fetchData();
@@ -1817,7 +1817,7 @@ export const useAppLogic = () => {
       const now = new Date().toISOString();
       await (db as any).transaction('rw', db.flashcards, db.decks, async () => {
           if (cardIdsToSoftDelete.length > 0) {
-              await db.flashcards.where('id').anyOf(cardIdsToSoftDelete).modify({ isDeleted: true, updatedAt: now });
+              await db.flashcards.bulkPut(markDeleted(cardsInDeck.filter(c => !c.isDeleted), now));
           }
           await db.decks.update(deckId, { isDeleted: true, updatedAt: now });
       });

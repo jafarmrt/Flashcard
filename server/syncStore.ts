@@ -11,6 +11,7 @@ import { migrateTexts } from '../services/library.js';
 import { newerSettings } from '../services/settingsSync.js';
 import { studyLogKey } from '../services/syncState.js';
 import { mergeRow } from '../services/rowMerge.js';
+import { emptiedRow } from '../services/removedRows.js';
 
 export const STORE_VERSION = 2;
 export const ROW_TABLES = ['decks', 'cards', 'sources', 'chapters', 'occurrences', 'knownWords', 'speechAttempts', 'notes', 'practice', 'themeExercises', 'studyLessons', 'podcastEpisodes'] as const;
@@ -162,8 +163,28 @@ export const CLOCK_SLACK_MS = 5 * 60 * 1000;
 const notInFuture = (row: Row, now: number): Row =>
   row.updatedAt && time(row.updatedAt) > now + CLOCK_SLACK_MS ? { ...row, updatedAt: new Date(now).toISOString() } : row;
 
+// Deleted rows keep nothing of what they held (services/removedRows). Rows
+// deleted before that rule are emptied here, once, and go back to the
+// devices with a new rev so their copies are emptied too.
+export const emptyDeletedRows = (store: StoreData): number => {
+  let emptied = 0;
+  for (const table of ROW_TABLES) {
+    const rows = store[table];
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i]?.isDeleted) continue;
+      const row = strip(rows[i]);
+      const empty = emptiedRow(table, row);
+      if (empty === row || canonical(empty) === canonical(row)) continue;
+      rows[i] = { ...empty, _rev: ++store.rev };
+      emptied++;
+    }
+  }
+  return emptied;
+};
+
 export const applyChanges = (store: StoreData, changes: SyncChanges | undefined, now: number = Date.now()): Echo => {
   const echo: Echo = { rows: new Set(), logs: new Set(), achievements: new Set(), profile: false, settings: false };
+  emptyDeletedRows(store);
   if (!changes || typeof changes !== 'object') return echo;
 
   for (const table of ROW_TABLES) {
@@ -178,7 +199,7 @@ export const applyChanges = (store: StoreData, changes: SyncChanges | undefined,
       const client = notInFuture(sent, now);
       const i = at.get(client.id);
       const cloud = i === undefined ? undefined : rows[i];
-      const merged = mergeRow(table, cloud && strip(cloud), client);
+      const merged = emptiedRow(table, mergeRow(table, cloud && strip(cloud), client));
       const same = cloud !== undefined && canonical(merged) === canonical(cloud);
       // Only a row the device holds as it is now needs no answer.
       const held = canonical(merged) === canonical(sent);

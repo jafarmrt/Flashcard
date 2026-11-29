@@ -1,4 +1,5 @@
 import type { Flashcard } from '../types';
+import { removedCard } from './removedRows';
 
 // Deleting cards is soft: a card gets isDeleted and a new updatedAt, so the
 // next sync carries the deletion to the server and from there to every other
@@ -11,8 +12,9 @@ export function cardsToDelete(cards: Flashcard[], ids: Iterable<string>): Flashc
   return cards.filter(c => wanted.has(c.id) && !c.isDeleted);
 }
 
+// A deleted card keeps nothing of what it held (services/removedRows).
 export function markDeleted(cards: Flashcard[], now: string): Flashcard[] {
-  return cards.map(c => ({ ...c, isDeleted: true, updatedAt: now }));
+  return cards.map(c => removedCard(c, now));
 }
 
 // What the confirmation names: the first few words, and how many more, so a

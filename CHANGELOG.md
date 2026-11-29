@@ -9,6 +9,10 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.33.1] - 2026-11-29 - Deleted Cards Take No Room
+- **Deleted cards are emptied:** A deleted card kept its meaning, definition, examples, collocations and notes in your account for good; 180 of them were about a third of the card rows. Now it keeps only the mark that it was deleted, so every device still deletes it. Cards, notes, theme exercises, lessons and podcast episodes deleted before are emptied on the server at the next sync, and on your devices after it. Nothing you can see changes.
+- **«حجم داده‌ها»:** The podcast row of the table has its Persian name.
+
 ## [7.33.0] - 2026-11-29 - A Shorter Today
 - **«امروز» in two screens:** On a phone «امروز» was more than three screens long; it is now about two. The book comes first, then the review with one button («شروع مرور»); flip, cloze, the four-choice quiz, choosing cards and the size of each round are under «روش‌های دیگر». The lesson card is three short buttons (۳۰، ۴۵، ۶۰ دقیقه) instead of three large boxes; what each holds shows when you hold the pointer on it.
 - **No review twice:** «برنامهٔ امروز» no longer lists the review that has its own card right below; it shows only what has no card of its own (pronunciation practice).

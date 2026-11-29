@@ -76,8 +76,11 @@ imports this file, MCP in `.mcp.json`). Keep both MCP lists alike.
 - Settings: change them only through `updateSettings` (it stamps
   `fieldsAt`); a setting that must stay on each device goes in
   settingsSync DEVICE_ONLY.
-- A deleted synced row should keep no content (services/removedRows,
+- A deleted synced row keeps no content (services/removedRows,
   podcastStore removedEpisode): tombstones stay in the account for good.
+  The server empties every deleted row it stores (syncStore
+  `emptyDeletedRows`); a table whose rows hold much belongs in
+  removedRows `EMPTIED`.
 - Every FSRS rating goes through `answerCard` and writes one studyHistory
   row (with `source` review/lesson/telegram and `at`, 7.30.0). A screen that
   rates cards must not rate the same card twice in one sitting (7.24.1: a
@@ -194,6 +197,15 @@ Do not bring these back without the user asking.
   in a state the next mount does not reset (ChunkReaderView `alive`).
 
 ## What is done (latest first)
+
+- 7.33.1 (after the user's usage table of 2026-11-29: record 1.2 MB,
+  cards 860 kB = 71 %, 180 of 471 card rows deleted with full content,
+  studyHistory only 9 %, so it stays in the record): services/removedRows
+  `removedCard` (cardDelete `markDeleted`, delete-all, delete-deck) and
+  `emptiedRow(table, row)`; server/syncStore `emptyDeletedRows` runs in
+  every `applyChanges` (rows deleted before are emptied once with a new
+  rev, so devices get them emptied) and merged rows go through
+  `emptiedRow`. UsageView names `podcastEpisodes`.
 
 - 7.33.0 (phase D, simplicity): TodayView's review card has one main
   button and «روش‌های دیگر» (`moreWays`: flip, cloze, quiz, setup, batch
