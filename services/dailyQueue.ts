@@ -5,7 +5,7 @@
 // / overdue first), then new cards up to the day's allowance and batch limit.
 
 import type { Flashcard, StudyLog } from '../types';
-import { isDue, isNewCard } from './srsService';
+import { isDue, isNewCard } from './srsService.js';
 
 export const DEFAULT_NEW_PER_DAY = 15;
 export const REVIEW_BATCH_OPTIONS = [10, 15, 20, 30] as const;

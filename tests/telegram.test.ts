@@ -248,3 +248,35 @@ test('with no book in progress, nothing about reading is sent', async () => {
   await runDaily(env.deps, true, 'evening');
   assert.equal(messages(env).length, 0);
 });
+
+test('a card reviewed in the app this morning keeps its schedule when Telegram rates it "Good"; due and new cards keep to the user\'s day and cap', async () => {
+  // Reviewed in the app at 08:00 Tehran: next due in 5 days.
+  const fresh: any = learned('c1', 'harbor', 5);
+  const env = setup([fresh, card('c2', 'beacon'), card('c3', 'glimpse'), card('c4', 'shiver')]);
+  // The app's daily cap: one new card left today (two already started).
+  env.data.store.settings = { newCardsPerDay: 3, updatedAt: '2026-10-01T00:00:00Z' } as any;
+  env.data.store.studyHistory.push({ uid: 'a', cardId: 'x1', date: '2026-10-27', rating: 'GOOD' } as any, { uid: 'b', cardId: 'x2', date: '2026-10-27', rating: 'GOOD' } as any);
+  await link(env);
+  await startReview(env.deps, 'ann', true);
+  const queue: string[] = env.kv.get(userKey('ann')).queue;
+  assert.deepEqual(queue.filter(id => id !== 'c1').length, 1, 'only one new card, as the app\'s cap allows');
+
+  // Answer the not-due card when it comes up.
+  const state: TgLink = env.kv.get(userKey('ann'));
+  const message = { chat: { id: 42 }, message_id: 7 };
+  for (const id of state.queue!) {
+    await handleUpdate(env.deps, { callback_query: { id: `s-${id}`, data: `s:${id}`, message } });
+    await handleUpdate(env.deps, { callback_query: { id: `r-${id}`, data: `r:3:${id}`, message } });
+  }
+  const after = env.data.store.cards.find(c => c.id === 'c1')!;
+  assert.equal(after.dueDate, fresh.dueDate, 'not stretched again');
+  assert.equal(after.stability, fresh.stability);
+  const log = env.data.store.studyHistory.find((l: any) => l.cardId === 'c1') as any;
+  assert.equal(log.source, 'telegram', 'the answer is still kept, with where it came from');
+  assert.ok(log.at);
+
+  // A card due at local midnight tomorrow (20:30 UTC today) is not due this morning in Tehran.
+  const tomorrow = card('t1', 'dusk', { repetition: 2, interval: 3, stability: 3, difficulty: 5, dueDate: '2026-10-27T20:30:00Z' });
+  assert.deepEqual(pickTelegramCards([tomorrow as any], 5, NOW, TEHRAN, 0).map(c => c.id), ['t1'], 'only as the day\'s extra word');
+  assert.deepEqual(pickTelegramCards([tomorrow as any, learned('d1', 'due', -1) as any], 5, NOW, TEHRAN, 0).map(c => c.id), ['d1', 't1'], 'the due card first');
+});

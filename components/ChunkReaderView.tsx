@@ -56,6 +56,7 @@ interface ChunkReaderViewProps {
   onEditText?: (text: string) => Promise<void>; // the reader corrected or cut the section's text
   notes?: TextNote[]; // the reader's notes and kept translations in this chapter
   onSaveNote?: (note: TextNote) => Promise<void> | void; // added, changed or removed (isDeleted)
+  onCardLookedUp?: (cardId: string) => void; // a carded word looked up again: brought back for review (srsService bringBack)
   onMarkKnown: (term: string) => void;
   onUnmarkKnown: (term: string) => void;
   onUpdateSettings: (changes: Partial<Settings>) => void;
@@ -138,7 +139,7 @@ const GRAMMAR_MARK = 'border-b-2 border-dotted border-rose-400 dark:border-rose-
 export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   source: book, chapter, chunks, index, chapterCount, settings, cards, knownTerms, onSaveCards, onComplete, onBack, onOpenChunk,
   onMarkKnown, onUnmarkKnown, onUpdateSettings, onStartDriving, showToast, entry = { kind: 'resume' } as ReaderEntry, onReviewChapter, nextChapter, loadChapter,
-  onEditText, notes = [], onSaveNote,
+  onEditText, notes = [], onSaveNote, onCardLookedUp,
 }) => {
   const chunk = chunks[index] || '';
   const section = useMemo(() => readerSection(chunk), [chunk]);
@@ -387,6 +388,9 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     // dictionary could not be reached.
     const own = cardForTerm(cardIndex, surface);
     if (own) {
+      // Looking up a word that has a card is the plainest sign it was not
+      // remembered in the text: it comes back for review tomorrow.
+      onCardLookedUp?.(own.id);
       const item = toItem({ front: own.front, back: own.back, kind: own.kind || (single ? 'word' : 'phrase'), sourceSentence: sentence, selected: false, alreadyInDeck: true }, {
         forms: single ? [surface] : [], ranges: single ? undefined : [[from, to]], at: from, tapped: term,
       });

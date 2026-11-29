@@ -25,7 +25,7 @@ interface PracticeViewProps {
   speechAttempts: SpeechAttempt[];
   onSaveSpeechAttempt: (attempt: SpeechAttempt) => Promise<void> | void;
   places?: Map<string, CardPlace[]>; // where each card was met in books
-  onQuizMiss?: (cardId: string) => void; // a wrong answer counts as forgetting the card
+  onQuizMiss?: (cardId: string) => void; // a wrong answer brings the card back tomorrow (srsService bringBack)
   practice?: PracticeAnswer[]; // earlier answers of the quiz and of listening
   onSavePractice?: (answers: PracticeAnswer[]) => void;
   initialQuizCardIds?: string[] | null; // jumps straight into a quiz of chosen cards (e.g. from StudyView's "still hard" list)
@@ -228,7 +228,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuizCardIds]);
   // The first answer to a question: kept with the account, and a wrong one
-  // counts as forgetting the card.
+  // brings the card back tomorrow (its review rating stands).
   const quizAnswered = (answer: QuizFirstAnswer) => {
     onSavePractice?.([newPracticeAnswer({ cardId: answer.cardId, kind: 'quiz', right: answer.right, chose: answer.chose })]);
     if (!answer.right) onQuizMiss?.(answer.cardId);
@@ -418,7 +418,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       return (
         <Shell>
           <ListeningPractice items={listeningItems} onDone={() => setPracticeState('idle')}
-            onAnswer={(cardId, right, score) => onSavePractice?.([newPracticeAnswer({ cardId, kind: 'listening', right, score })])} />
+            onAnswer={(cardId, right, score) => {
+              onSavePractice?.([newPracticeAnswer({ cardId, kind: 'listening', right, score })]);
+              // A word not caught by ear comes back tomorrow, as a quiz miss does.
+              if (!right) onQuizMiss?.(cardId);
+            }} />
         </Shell>
       );
   }

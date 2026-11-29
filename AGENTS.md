@@ -74,8 +74,14 @@ imports this file, MCP in `.mcp.json`). Keep both MCP lists alike.
   in tests/backup.test.ts, tests/library.test.ts and tests/syncRunner.test.ts
   (7.29.0 `podcastEpisodes` is the latest example).
 - Every FSRS rating goes through `answerCard` and writes one studyHistory
-  row. A screen that rates cards must not rate the same card twice in one
-  sitting (7.24.1: a resumed lesson did; `SavedStudyLesson.ratings`).
+  row (with `source` review/lesson/telegram and `at`, 7.30.0). A screen that
+  rates cards must not rate the same card twice in one sitting (7.24.1: a
+  resumed lesson did; `SavedStudyLesson.ratings`). Only the review
+  (StudyView, also inside a lesson) and Telegram rate. A slip anywhere else
+  (quiz, drill, listening, theme quiz, a carded word looked up in the
+  reader) calls `handleQuizMiss` → srsService `bringBack` (due tomorrow,
+  memory kept) and, where it is an answer, a `practice` row; never a
+  rating. `answerCard` leaves a not-due card unchanged except for "Again".
 - A change that starts a sync (any synced row's `updatedAt`) must not run
   per sentence or per second: throttle it (7.24.1 driving `POSITION_SAVE_MS`).
 - CI (.github/workflows/ci.yml) runs tsc, lint:hooks, tests and build on
@@ -183,6 +189,19 @@ Do not bring these back without the user asking.
   in a state the next mount does not reset (ChunkReaderView `alive`).
 
 ## What is done (latest first)
+
+- 7.30.0 (phase A of the review of 2026-11-29, learning correctness):
+  quiz/listening/theme misses and carded-word lookups use `bringBack`
+  instead of an AGAIN rating (`handleRateCardInLesson` deleted);
+  `answerCard` keeps a not-due card for Hard/Good/Easy and
+  `previewIntervals` shows the days left; server/telegram.ts rates through
+  `answerCard` with the user's tz (`isDue(card, now, tz)`, `endOfDayIn`)
+  and `pickTelegramCards(..., newLeft)` follows `newCardsPerDay` minus
+  `newCardsStartedToday`; StudyLog `source`/`at`; practice kind `heard`
+  (services/practiceLog `heardAnswers`, `heardOn`; written by DrivingView
+  and PodcastView through `onHeardCards`, left out of `mistakeSummary`,
+  avoided by `pickPodcastWords`). Tests: tests/learningGate.test.ts.
+  Next: phases B (reading), C (data), D (simplicity) below.
 
 - 7.29.0 (the user asked to read the podcast's script, have it on every
   device, and listen away from the car with seeking): `podcastEpisodes` is
@@ -348,6 +367,30 @@ the book, progress that means something) shipped in 7.8.0.
 Done in 7.11.0–7.17.0 (above). Not done from the review: a hard limit on
 the server's own GEMINI_API_KEY per account, a separate secret for the key
 vault, and moving the sync loop out of hooks/useAppLogic.ts.
+
+## Plan from the review of 2026-11-29
+
+The user asked for a full check of reading, learning, how the parts connect
+and what is recorded, and approved four phases in order:
+
+- A (7.30.0, done): learning correctness (see "What is done").
+- B (7.31.0): reading. `continuePoint` = next unfinished section after the
+  position, then wrap; the card shortcut for a lemma only on regular
+  inflections (ground→grind, evening→even, seed→see were wrong) with a
+  link to the dictionary, one card lookup shared by library/cardLookup/
+  reader; one sentence splitter that knows Mr./Dr. and dialogue ("Why?"
+  he asked), sections that prefer paragraph ends; kept translations must
+  not catch word taps; the section review offer (cleared at once by
+  handleOpenChunk); driving starts from the newer of `position.at` and
+  `audioPosition.updatedAt`; «+ کارت» without a full fetchData.
+- C (7.32.0): data. `driveFlaggedCardIds`/`savedThemes` out of the
+  whole-object settings; device-only settings; record trimming (old
+  practice, old lessons, empty deleted rows, server chapter texts deleted
+  with their chapter); backup with settings and profile; sign-out clears
+  the speech/podcast caches and per-account localStorage; «پیشرفت» counts
+  lesson minutes and practice; back buttons go where they came from.
+- D (7.33.0): simplicity. A shorter Today with one main action; split
+  ChunkReaderView (word sheet, notes, items hook).
 
 ## Stabilization plan (review of 2026-11-28)
 

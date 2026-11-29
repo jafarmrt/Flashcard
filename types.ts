@@ -13,6 +13,10 @@ export interface StudyLog {
   cardId: string;
   date: string; // YYYY-MM-DD of the review, on the device's calendar
   rating: PerformanceRating;
+  // Where it was rated and when (older logs have neither). Only reviews are
+  // logged here; a quiz's or a drill's answers are PracticeAnswer rows.
+  source?: 'review' | 'lesson' | 'telegram';
+  at?: string;
 }
 
 export interface UserProfile {
@@ -355,7 +359,9 @@ export interface SpeechParts {
 export interface PracticeAnswer {
   id: string;
   cardId: string;
-  kind: 'quiz' | 'listening';
+  // heard: the word was played to the learner (the podcast, driving mode's
+  // card review), with no answer asked; `right` is true and means nothing.
+  kind: 'quiz' | 'listening' | 'heard';
   right: boolean; // the first answer
   chose?: string; // quiz: the word picked first, when it was the wrong one
   score?: number; // listening: 0-100

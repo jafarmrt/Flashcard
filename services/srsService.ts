@@ -61,8 +61,17 @@ export const endOfLocalDay = (now: Date = new Date()): Date => {
   end.setHours(23, 59, 59, 999);
   return end;
 };
-export const isDue = (card: Flashcard, now: Date = new Date()): boolean =>
-  new Date(card.dueDate).getTime() <= endOfLocalDay(now).getTime();
+export const isDue = (card: Flashcard, now: Date = new Date(), tzMinutes?: number): boolean =>
+  new Date(card.dueDate).getTime() <= (tzMinutes === undefined ? endOfLocalDay(now) : endOfDayIn(now, tzMinutes)).getTime();
+
+// The end of `now`'s day on a clock `tzMinutes` east of UTC. The server runs
+// in UTC and knows the user's offset (Telegram): with its own clock a card
+// due tomorrow in Tehran (20:30 UTC today) counted as due today.
+export const endOfDayIn = (now: Date, tzMinutes: number): Date => {
+  const local = new Date(now.getTime() + tzMinutes * 60_000);
+  local.setUTCHours(23, 59, 59, 999);
+  return new Date(local.getTime() - tzMinutes * 60_000);
+};
 
 // FSRS state for a card; cards scheduled by the old SM-2 code are converted
 // from their interval and easiness factor.
@@ -145,19 +154,43 @@ export function calculateSrs(card: Flashcard, rating: PerformanceRating, now: Da
 }
 
 // An answer in a review. A card answered before it is due (a free review of
-// all cards, a book's weakest words) keeps its schedule when it is known:
-// "Good" or "Easy" on a card not due would stretch its stability as if it
-// had been remembered over the whole gap, so cramming made cards look
-// stronger than they are. Forgetting it ("Again", "Hard") still counts.
-export function answerCard(card: Flashcard, rating: PerformanceRating, now: Date = new Date()): Flashcard {
-  if (!isDue(card, now) && (rating === 'GOOD' || rating === 'EASY')) return card;
+// all cards, a book's weakest words, Telegram's extra words) keeps its
+// schedule unless it was forgotten: "Good" or "Easy" would stretch its
+// stability as if it had been remembered over the whole gap, and "Hard" did
+// the same (at a recall chance near 1 FSRS raises stability), pushing a card
+// that was nearly forgotten further away. "Again" still counts.
+// `tzMinutes`: the user's clock, for the server (Telegram).
+export function answerCard(card: Flashcard, rating: PerformanceRating, now: Date = new Date(), tzMinutes?: number): Flashcard {
+  if (!isDue(card, now, tzMinutes) && rating !== 'AGAIN') return card;
   return calculateSrs(card, rating, now);
 }
 
-// Days until the card would come due for each answer, for the button labels.
-export function previewIntervals(card: Flashcard, now: Date = new Date()): Record<PerformanceRating, number> {
+// Days until the card would come due for each answer, for the button labels
+// (an answer that keeps the schedule shows the days left until it is due).
+export function previewIntervals(card: Flashcard, now: Date = new Date(), tzMinutes?: number): Record<PerformanceRating, number> {
   const ratings: PerformanceRating[] = ['AGAIN', 'HARD', 'GOOD', 'EASY'];
-  return Object.fromEntries(ratings.map(r => [r, answerCard(card, r, now).interval])) as Record<PerformanceRating, number>;
+  const left = calendarDaysBetween(now.getTime(), Date.parse(card.dueDate));
+  return Object.fromEntries(ratings.map(r => {
+    const next = answerCard(card, r, now, tzMinutes);
+    return [r, next === card ? Math.max(1, left) : next.interval];
+  })) as Record<PerformanceRating, number>;
+}
+
+// A slip outside a review (a wrong choice in a quiz or a drill, a word not
+// caught in listening, a carded word looked up again while reading) brings
+// the card back tomorrow, unless it is due sooner. Its memory is left as it
+// is: rating it "Again" took a learned card from 60 days of stability to 4
+// and counted a lapse for one wrong click, and every retry of the quiz did
+// it again. The next real review rates it. A new card is already waiting.
+export function bringBack(card: Flashcard, now: Date = new Date()): Flashcard {
+  if (isNewCard(card)) return card;
+  const tomorrow = startOfDay(now.getTime());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (Date.parse(card.dueDate) <= tomorrow.getTime()) return card;
+  // A card from before FSRS reads its last review from dueDate − interval:
+  // pinned here, so moving the date does not move it.
+  const lastReviewed = card.lastReviewed ?? new Date(Date.parse(card.dueDate) - card.interval * DAY_MS).toISOString();
+  return { ...card, lastReviewed, dueDate: tomorrow.toISOString(), interval: 1 };
 }
 
 export function formatInterval(days: number): string {

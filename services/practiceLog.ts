@@ -49,7 +49,7 @@ export const mistakeSummary = (answers: PracticeAnswer[], cards: Flashcard[], to
   const byFront = new Map(cards.filter(c => !c.isDeleted).map(c => [c.front.trim().toLowerCase(), c]));
   const from = dayString(new Date(Date.parse(`${today}T12:00:00`) - (windowDays - 1) * 86_400_000));
   const rows = answers
-    .filter(a => !a.isDeleted && live.has(a.cardId) && a.day >= from && a.day <= today)
+    .filter(a => !a.isDeleted && a.kind !== 'heard' && live.has(a.cardId) && a.day >= from && a.day <= today)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   const perCard = new Map<string, { wrong: number; total: number; lastWrong: string; rightSince: number; chose: Map<string, number> }>();
@@ -89,4 +89,16 @@ export const mistakeSummary = (answers: PracticeAnswer[], cards: Flashcard[], to
     answers: rows.length,
     right: rows.filter(a => a.right).length,
   };
+};
+
+// Cards played to the learner on `day` (the podcast, driving mode).
+export const heardOn = (answers: PracticeAnswer[], day: string): Set<string> =>
+  new Set(answers.filter(a => a.kind === 'heard' && !a.isDeleted && a.day === day).map(a => a.cardId));
+
+// "Heard" rows for the cards not yet heard today: one a card a day is
+// enough to tell a review later that day that the answer was just heard,
+// and to keep the next podcast from repeating them.
+export const heardAnswers = (cardIds: string[], answers: PracticeAnswer[], now: Date = new Date()): PracticeAnswer[] => {
+  const already = heardOn(answers, dayString(now));
+  return [...new Set(cardIds)].filter(id => !already.has(id)).map(cardId => newPracticeAnswer({ cardId, kind: 'heard', right: true }, now));
 };

@@ -13,7 +13,8 @@
 // file has no knowledge of Redis or files and can be tested with fakes.
 
 import { randomUUID, randomBytes } from 'crypto';
-import { calculateSrs, isDue, isNewCard, previewIntervals, RELEARN_STEP_MINUTES } from '../services/srsService.js';
+import { answerCard, isDue, isNewCard, previewIntervals, RELEARN_STEP_MINUTES } from '../services/srsService.js';
+import { DEFAULT_NEW_PER_DAY, newCardsStartedToday } from '../services/dailyQueue.js';
 import type { Flashcard, PerformanceRating, StudyLog } from '../types';
 import type { StoreData, SyncChanges } from './syncStore';
 import { nextReading, readingInvite, readOn, type ReadingInvite } from '../services/readingInvite.js';
@@ -88,14 +89,18 @@ export const localHour = (now: Date, tz: number): number => shifted(now, tz).get
 
 // Cards due first (the most overdue first), then new cards in the order they
 // were made, then the ones coming due soonest: the day always has its few
-// words while there are cards at all. Grammar cards want a written answer
-// and stay in the app.
-export const pickTelegramCards = (cards: Row[], words: number, now: Date): Row[] => {
+// words while there are cards at all. "Due" is on the user's clock (`tz`):
+// on the server's UTC clock a card due tomorrow in Tehran counted as due.
+// New cards keep to the app's daily cap (`newLeft`): Telegram started them
+// beyond it. Answers on cards not due yet leave their schedule alone
+// (srsService answerCard) unless the card was forgotten. Grammar cards want
+// a written answer and stay in the app.
+export const pickTelegramCards = (cards: Row[], words: number, now: Date, tz?: number, newLeft = Infinity): Row[] => {
   const live = cards.filter(c => c && !c.isDeleted && c.kind !== 'grammar' && c.front && c.back) as Flashcard[];
   const byDue = (a: Flashcard, b: Flashcard) => a.dueDate.localeCompare(b.dueDate);
-  const due = live.filter(c => !isNewCard(c) && isDue(c, now)).sort(byDue);
-  const fresh = live.filter(c => isNewCard(c)).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
-  const later = live.filter(c => !isNewCard(c) && !isDue(c, now)).sort(byDue);
+  const due = live.filter(c => !isNewCard(c) && isDue(c, now, tz)).sort(byDue);
+  const fresh = live.filter(c => isNewCard(c)).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')).slice(0, Math.max(0, newLeft));
+  const later = live.filter(c => !isNewCard(c) && !isDue(c, now, tz)).sort(byDue);
   return [...due, ...fresh, ...later].slice(0, clampWords(words));
 };
 
@@ -154,8 +159,8 @@ export const answerText = (card: Row): string => {
 };
 
 const showButton = (id: string) => ({ inline_keyboard: [[{ text: 'معنی را نشان بده', callback_data: `s:${id}` }]] });
-const rateButtons = (card: Flashcard, now: Date) => {
-  const days = previewIntervals(card, now);
+const rateButtons = (card: Flashcard, now: Date, tz?: number) => {
+  const days = previewIntervals(card, now, tz);
   return { inline_keyboard: [RATINGS.map((r, i) => ({ text: `${RATING_NAME[r]} · ${intervalText(days[r])}`, callback_data: `r:${i + 1}:${card.id}` }))] };
 };
 
@@ -239,7 +244,10 @@ export const startReview = async (deps: TgDeps, username: string, force: boolean
   }
   if (state.day === day && !force) return 'skipped';
   const data = await deps.readData(username);
-  const cards = data ? pickTelegramCards(data.cards, state.words, now) : [];
+  const newLeft = data
+    ? Math.max(0, (Number(data.settings?.newCardsPerDay) || DEFAULT_NEW_PER_DAY) - newCardsStartedToday(data.studyHistory as StudyLog[], day))
+    : 0;
+  const cards = data ? pickTelegramCards(data.cards, state.words, now, state.tz, newLeft) : [];
   const next: TgLink = { ...state, day, queue: cards.map(c => c.id), pos: 0, repeats: [], answered: 0 };
   await deps.set(userKey(username), next);
   if (cards.length === 0) {
@@ -367,10 +375,14 @@ const rate = async (deps: TgDeps, username: string, state: TgLink, cardId: strin
   await deps.changeData(username, data => {
     const card = findCard(data, cardId);
     if (!card) return null;
-    const next: Flashcard = { ...calculateSrs(card, rating, now), updatedAt: now.toISOString() };
+    // Through the app's own rule (answerCard), on the user's clock: a card
+    // reviewed in the app this morning, or one not due yet, keeps its
+    // schedule on "Good"; it used to be stretched again by every answer here.
+    const answered = answerCard(card, rating, now, state.tz);
+    const next: Flashcard = answered === card ? card : { ...answered, updatedAt: now.toISOString() };
     shown = { card, next };
-    const log: StudyLog = { uid: randomUUID(), cardId, date: localDay(now, state.tz), rating };
-    return { cards: [next as Row as any], studyHistory: [log] };
+    const log: StudyLog = { uid: randomUUID(), cardId, date: localDay(now, state.tz), rating, source: 'telegram', at: now.toISOString() };
+    return { ...(answered === card ? {} : { cards: [next as Row as any] }), studyHistory: [log] };
   });
   const done = shown as { card: Flashcard; next: Flashcard } | null;
   if (done) {
@@ -413,7 +425,7 @@ export const handleUpdate = async (deps: TgDeps, update: any): Promise<void> => 
       await deps.api('editMessageText', {
         chat_id: chatId, message_id: message.messageId, parse_mode: 'HTML',
         text: `${questionText(card, placeOf(data!, card), (state.pos ?? 0) + 1, queue.length || 1)}\n${answerText(card)}`,
-        reply_markup: queue[state.pos ?? 0] === card.id ? rateButtons(card, deps.now()) : undefined,
+        reply_markup: queue[state.pos ?? 0] === card.id ? rateButtons(card, deps.now(), state.tz) : undefined,
       });
       await answerCallback(deps, callback.id);
       return;

@@ -48,9 +48,8 @@ interface LessonViewProps {
   onConsumeInitialDuration?: () => void;
   onSaveLesson: (lesson: SavedStudyLesson) => Promise<void> | void;
   onDeleteLesson: (lessonId: string) => Promise<void> | void;
-  onRateCard: (cardId: string, rating: PerformanceRating) => Promise<Flashcard | null>;
   onPracticeAnswer: (cardId: string, right: boolean, chose?: string) => void;
-  onQuizMiss: (cardId: string) => void; // a miss in a replayed quiz counts as forgetting, as in any quiz
+  onQuizMiss: (cardId: string) => void; // a miss in a quiz brings the card back tomorrow (srsService bringBack)
   newCardsLeft?: number; // new cards the daily cap still allows today
   onReviewLessonCards: (cardIds: string[]) => void;
   onBackToToday: () => void;
@@ -123,6 +122,7 @@ const LessonReviewStage: React.FC<{
       onUndone={(id, first) => { if (first) onUndone(id); }}
       onExit={() => onExit()}
       finishLabel="ادامهٔ جلسه"
+      logSource="lesson"
     />
   );
 };
@@ -335,7 +335,6 @@ export const LessonView: React.FC<LessonViewProps> = ({
   onConsumeInitialDuration,
   onSaveLesson,
   onDeleteLesson,
-  onRateCard,
   onPracticeAnswer,
   onQuizMiss,
   newCardsLeft,
@@ -418,18 +417,6 @@ export const LessonView: React.FC<LessonViewProps> = ({
     activeLessonRef.current = next;
     void onSaveLesson(next);
   }, [onSaveLesson]);
-
-  // Rates a card once per lesson (see SavedStudyLesson.ratings).
-  const rateInLesson = useCallback(async (cardId: string, rating: PerformanceRating) => {
-    const lesson = activeLessonRef.current;
-    if (!lesson) return null;
-    const next = withLessonRating(lesson, cardId, rating);
-    if (!next) return null;
-    activeLessonRef.current = next;
-    const rated = await onRateCard(cardId, rating);
-    await onSaveLesson(next);
-    return rated;
-  }, [onRateCard, onSaveLesson]);
 
   const startNewLesson = async (duration: LessonDuration) => {
     const created = createStudyLesson({
@@ -669,9 +656,9 @@ export const LessonView: React.FC<LessonViewProps> = ({
                 if (ans.right) quizStatsRef.current.right += 1;
                 else quizStatsRef.current.missed.add(ans.cardId);
                 onPracticeAnswer(ans.cardId, ans.right, ans.chose);
-                // Rated already in this lesson's review: a miss marks it hard
-                // for the last stage, it is not rated AGAIN a second time.
-                if (!ans.right) void rateInLesson(ans.cardId, 'AGAIN');
+                // A miss marks it hard for the last stage and brings it back
+                // tomorrow, as a miss in any quiz; its review rating stands.
+                if (!ans.right) onQuizMiss(ans.cardId);
               }}
               onRetry={() => {
                 // Handled in the final consolidation stage immediately next.

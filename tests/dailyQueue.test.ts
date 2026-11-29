@@ -76,7 +76,7 @@ test('an answer to a card not due yet: forgetting counts, knowing it keeps the s
   assert.equal(answerCard(early, 'GOOD', NOW), early);
   assert.equal(answerCard(early, 'EASY', NOW), early);
   assert.equal(answerCard(early, 'AGAIN', NOW).interval, 0);
-  assert.equal(previewIntervals(early, NOW).GOOD, early.interval);
+  assert.equal(previewIntervals(early, NOW).GOOD, 6, 'the days left before it comes back');
   const due = learned('d', 0);
   assert.notEqual(answerCard(due, 'GOOD', NOW).dueDate, due.dueDate, 'a due card is scheduled as before');
 });

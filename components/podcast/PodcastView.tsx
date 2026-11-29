@@ -35,13 +35,14 @@ interface PodcastViewProps {
   onDeleteEpisode: (id: string) => Promise<void>;
   onSavePosition: (id: string, step: number) => Promise<void>;
   onFlagCard: (cardId: string) => void; // «نشان»: to look at later (driving mode's tray)
+  onHeardCards?: (cardIds: string[]) => void; // the words played so far, kept as "heard" (practice)
   onExit: () => void;
 }
 
 const box = 'rounded-2xl border border-slate-800 bg-slate-900/70';
 
 export const PodcastView: React.FC<PodcastViewProps> = ({
-  cards, places, practice, episodes, settings, aiOptions, onUpdateSettings, onSaveEpisode, onDeleteEpisode, onSavePosition, onFlagCard, onExit,
+  cards, places, practice, episodes, settings, aiOptions, onUpdateSettings, onSaveEpisode, onDeleteEpisode, onSavePosition, onFlagCard, onHeardCards, onExit,
 }) => {
   const scenario: PodcastScenario = settings.podcastScenario || 'story';
   const minutes: PodcastMinutes = settings.podcastMinutes === 20 ? 20 : 15;
@@ -149,8 +150,14 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     [playing?.id, playing?.createdAt, persian]);
   if (playing && open) {
     const start = Math.min(open.start, Math.max(0, steps.length - 1));
-    const savePosition = (step: number) => { void onSavePosition(playing.id, step); };
-    const finished = () => { void onSavePosition(playing.id, 0); close(); setMessage('این قسمت تمام شد.'); };
+    // The words played up to `upTo` count as heard (saved with the position:
+    // on pause, stop and each new section).
+    const heardUpTo = (upTo: number) => {
+      const ids = steps.slice(0, upTo).filter(s => s.slow && s.cardId).map(s => s.cardId!);
+      if (ids.length) onHeardCards?.(ids);
+    };
+    const savePosition = (step: number) => { heardUpTo(step); void onSavePosition(playing.id, step); };
+    const finished = () => { heardUpTo(steps.length); void onSavePosition(playing.id, 0); close(); setMessage('این قسمت تمام شد.'); };
     return open.mode === 'drive'
       ? <DrivePlayer episode={playing} steps={steps} initialStep={start} settings={settings} voice={voice} guestVoice={guest}
           onSavePosition={savePosition} onFlagCard={onFlagCard} onEnd={finished} onExit={close} />

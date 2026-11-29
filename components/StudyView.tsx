@@ -60,6 +60,7 @@ interface StudyViewProps {
   // Inside a lesson the end screen has one button, with this label, and no
   // «۱۰ کارت دیگر» (the lesson decides what comes next).
   finishLabel?: string;
+  logSource?: 'review' | 'lesson'; // what its study logs say they came from
 }
 
 // Reads a word, phrase or sentence aloud with the browser's speech synthesis.
@@ -325,7 +326,7 @@ interface Snapshot {
   card?: Flashcard; // the card as it was before this answer
 }
 
-export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit, places, sourceId, aiOptions, onEditCard, onSaveCard, allCards, onQuizHard, onRated, onUndone, finishLabel }) => {
+export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit, places, sourceId, aiOptions, onEditCard, onSaveCard, allCards, onQuizHard, onRated, onUndone, finishLabel, logSource = 'review' }) => {
   const [queue, setQueue] = useState<Flashcard[]>([]);
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -422,7 +423,7 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
       logId = await db.transaction('rw', db.studyHistory, db.flashcards, async () => {
         const stored = await db.flashcards.get(card.id);
         await db.flashcards.put(stored ? { ...withEditedContent(next, stored), updatedAt: next.updatedAt } : next);
-        return await db.studyHistory.add({ uid: crypto.randomUUID(), cardId: card.id, date: dayString(new Date()), rating }) as number;
+        return await db.studyHistory.add({ uid: crypto.randomUUID(), cardId: card.id, date: dayString(new Date()), rating, source: logSource as 'review' | 'lesson', at: new Date().toISOString() }) as number;
       });
     } catch (error) {
       console.error('Saving a review failed:', error);
