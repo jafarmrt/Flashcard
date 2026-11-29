@@ -13,6 +13,7 @@ import { existingTermsInText, markExisting, mergeExtracted, normalizeTerm } from
 import { isKnownTerm, knownFormsInText } from './knownWords';
 import { ruleCardsInText } from './grammarCards';
 import { ruleForName } from './grammarPatterns';
+import { isBelowLevel } from './wordLevel';
 
 // Without AI, the app's grammar rules add a few structures per section.
 export const RULE_GRAMMAR_PER_SECTION = 2;
@@ -26,8 +27,14 @@ export interface ExtractionProgress {
   fallbackSections: number; // AI sections that fell back to free dictionaries
 }
 
+export interface ExtractionSectionInput {
+  index: number; // 0-based section index inside a library chapter
+  text: string;
+}
+
 export interface LongTextExtractionParams {
   text: string;
+  chunks?: ExtractionSectionInput[]; // pre-split sections of a library chapter, keeping their exact chunk index
   level: string;
   perSection: number; // items to extract from each section
   source: ExtractionSource;
@@ -61,7 +68,7 @@ export { isPermanentAiError };
 
 export const extractFromLongText = async (params: LongTextExtractionParams): Promise<LongTextExtractionResult> => {
   const {
-    text, level, perSection, source, existingFronts, knownRuleIds, knownTerms = [], kinds, aiOptions, signal, onProgress,
+    text, chunks, level, perSection, source, existingFronts, knownRuleIds, knownTerms = [], kinds, aiOptions, signal, onProgress,
     chunkWords = DEFAULT_CHUNK_WORDS,
     extractAi = extractVocabularyFromText,
     extractFree = extractWithFreeDictionaries,
@@ -69,7 +76,10 @@ export const extractFromLongText = async (params: LongTextExtractionParams): Pro
   // Grammar switched off in the settings is off here too.
   const includeGrammar = (params.includeGrammar ?? true) && (!kinds || kinds.includes('grammar'));
 
-  const sections = splitIntoChunks(text, chunkWords);
+  const sectionItems: ExtractionSectionInput[] = chunks
+    ? chunks.filter(c => c.text.trim().length > 0)
+    : splitIntoChunks(text, chunkWords).map((sectionText, idx) => ({ index: idx, text: sectionText }));
+
   const collected: ExtractedWordCard[] = [];
   let fallbackSections = 0;
   let failedSections = 0;
@@ -88,8 +98,9 @@ export const extractFromLongText = async (params: LongTextExtractionParams): Pro
     .map(front => ruleForName(front)?.id)
     .filter((id): id is string => !!id));
 
-  for (const section of sections) {
+  for (const sectionItem of sectionItems) {
     if (signal?.aborted) break;
+    const section = sectionItem.text;
     const exclude = [...existingTermsInText(section, known), ...knownFormsInText(section, userKnows)];
     let found: ExtractedWordCard[] = [];
     let byAi = false;
@@ -127,16 +138,23 @@ export const extractFromLongText = async (params: LongTextExtractionParams): Pro
     const origin = byAi ? aiOrigin(aiOptions) : dictionaryOrigin();
     for (const card of found) {
       if (card.kind !== 'grammar' && isKnownTerm(card.front, userKnows)) continue;
-      collected.push({ ...card, origin: card.origin || origin, sourceSentence: card.sourceSentence || findSentence(section, card.front) });
+      const below = byAi && card.kind !== 'grammar' && isBelowLevel(card.level, level);
+      collected.push({
+        ...card,
+        selected: below ? false : (card.selected ?? true),
+        origin: card.origin || origin,
+        sourceSentence: card.sourceSentence || findSentence(section, card.front),
+        chunkIndex: card.chunkIndex ?? sectionItem.index,
+      });
       known.add(normalizeTerm(card.front));
     }
     done++;
-    onProgress?.({ done, total: sections.length, found: collected.length, fallbackSections });
+    onProgress?.({ done, total: sectionItems.length, found: collected.length, fallbackSections });
   }
 
   return {
     cards: markExisting(mergeExtracted(collected), existingFronts),
-    sections: sections.length,
+    sections: sectionItems.length,
     fallbackSections,
     failedSections,
     stopped: !!signal?.aborted,

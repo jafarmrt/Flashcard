@@ -248,3 +248,39 @@ test('extractFromLongText stops when aborted', async () => {
   assert.equal(result.stopped, true);
   assert.deepEqual(result.cards.map(c => c.front), ['first']);
 });
+
+test('extractFromLongText keeps library section indices, merges themes, and unselects AI words below the chosen level', async () => {
+  const result = await extractFromLongText({
+    text: '',
+    chunks: [
+      { index: 2, text: 'The ancient harbor sheltered exhausted sailors during the winter storm.' },
+      { index: 5, text: 'Later, a distant beacon guided the reluctant captain toward safety.' },
+    ],
+    level: 'B2',
+    perSection: 3,
+    source: 'ai',
+    existingFronts: [],
+    extractAi: async ({ text }) =>
+      text.includes('harbor')
+        ? [
+            card('harbor', { back: 'بندر', level: 'B2', themes: ['دریا'] }),
+            card('storm', { back: 'طوفان', level: 'A2' }),
+          ]
+        : [
+            card('harbor', { themes: ['سفر'] }),
+            card('reluctant', { back: 'بی‌میل', level: 'C1' }),
+          ],
+  });
+
+  const harbor = result.cards.find(c => c.front === 'harbor');
+  const storm = result.cards.find(c => c.front === 'storm');
+  const reluctant = result.cards.find(c => c.front === 'reluctant');
+
+  assert.equal(harbor?.chunkIndex, 2, 'keeps the first library section index where the word appeared');
+  assert.deepEqual(harbor?.themes, ['دریا', 'سفر'], 'merges thematic bundles across sections');
+  assert.equal(harbor?.selected, true);
+  assert.equal(storm?.selected, false, 'AI item below B2 is unticked by default');
+  assert.equal(reluctant?.chunkIndex, 5);
+  assert.equal(reluctant?.selected, true);
+});
+

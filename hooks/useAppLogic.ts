@@ -831,6 +831,10 @@ export const useAppLogic = () => {
 
     const now = new Date();
     const newCards: Flashcard[] = cardsToSave.map(cardData => cardFromExtracted(cardData, deck!.id, now));
+    const discoveredThemes = cardsToSave.flatMap(c => c.themes || []);
+    if (discoveredThemes.length > 0) {
+      updateSettings({ savedThemes: normalizeThemes([...(settings.savedThemes || []), ...discoveredThemes]) });
+    }
 
     if (newCards.length > 0) {
       await db.flashcards.bulkAdd(newCards);
@@ -1366,31 +1370,52 @@ export const useAppLogic = () => {
       await db.sources.put(source);
     }
     const now = new Date();
+    const nowIso = now.toISOString();
     const index = cardIndex(await db.flashcards.toArray());
     const newCards: Flashcard[] = [];
+    const updatedExisting = new Map<string, Flashcard>();
+    const discoveredThemes: string[] = [];
     const places: Occurrence[] = [];
     let attached = 0;
     for (const item of items) {
+      if (item.themes?.length) discoveredThemes.push(...item.themes);
       // Another meaning of a word that has a card gets a card of its own.
       const existing = item.newSense ? undefined : findCard(item.front, index);
-      const card = existing || cardFromExtracted(item, deck.id, now);
-      if (existing) attached++;
-      else {
+      let card = existing || cardFromExtracted(item, deck.id, now);
+      if (existing) {
+        attached++;
+        if (item.themes?.length) {
+          const base = updatedExisting.get(existing.id) || existing;
+          card = withCardThemes(base, [...(base.themes || []), ...item.themes], nowIso);
+          updatedExisting.set(card.id, card);
+          index.set(normalizeTerm(card.front), card);
+        }
+      } else {
         newCards.push(card);
         index.set(normalizeTerm(card.front), card);
       }
       places.push(newOccurrence(card, chapter, chunk, item.sourceSentence, now));
     }
+    if (discoveredThemes.length > 0) {
+      updateSettings({ savedThemes: normalizeThemes([...(settings.savedThemes || []), ...discoveredThemes]) });
+    }
+    const changedExisting = Array.from(updatedExisting.values());
     const have = new Set(((await db.occurrences.bulkGet(places.map(p => p.id))) as (Occurrence | undefined)[]).filter(Boolean).map(o => o!.id));
     const fresh = places.filter(p => !have.has(p.id));
     await (db as any).transaction('rw', [db.flashcards, db.occurrences], async () => {
       if (newCards.length) await db.flashcards.bulkAdd(newCards);
+      if (changedExisting.length) await db.flashcards.bulkPut(changedExisting);
       if (fresh.length) await db.occurrences.bulkPut(fresh);
     });
     // Only what changed goes into the screen's state: reading every table
     // again after each «+ کارت» made the tap slow on a phone with a big
     // library.
-    if (newCards.length) setFlashcards(prev => [...prev, ...newCards]);
+    if (newCards.length || changedExisting.length) {
+      setFlashcards(prev => {
+        const next = changedExisting.length ? prev.map(c => updatedExisting.get(c.id) || c) : prev;
+        return newCards.length ? [...next, ...newCards] : next;
+      });
+    }
     if (fresh.length) {
       const ids = new Set(fresh.map(o => o.id));
       setOccurrences(prev => [...prev.filter(o => !ids.has(o.id)), ...fresh]);
@@ -1778,6 +1803,49 @@ export const useAppLogic = () => {
     setStudyMode('flip');
     setStudyDeckId(null);
     handleStartStudySession({ filter: 'all-cards', limit: clampReviewBatch(settings.reviewBatchSize) }, null, fresh, 'TEXTS');
+  };
+
+  // Cards extracted from a library chapter in AiTextExtractorView: saved at
+  // the exact section each word was met in, linked to the book's deck and
+  // occurrences, then returning straight to that book/chapter page.
+  const handleSaveChapterExtractedCards = async (
+    chapterId: string,
+    picks: { item: ExtractedWordCard; chunk: number }[],
+  ) => {
+    if (picks.length === 0) return;
+    const chapter = await db.chapters.get(chapterId);
+    const source = chapter ? await db.sources.get(chapter.sourceId) : undefined;
+    if (!chapter || !source) {
+      showToast('این فصل دیگر در کتابخانه نیست.');
+      return;
+    }
+    const byChunk = new Map<number, ExtractedWordCard[]>();
+    for (const { item, chunk } of picks) {
+      byChunk.set(chunk, [...(byChunk.get(chunk) || []), item]);
+    }
+    let added = 0;
+    let attached = 0;
+    for (const [chunk, items] of byChunk) {
+      const result = await handleSaveReaderCards(items, chapterId, chunk, { quiet: true });
+      added += result.added;
+      attached += result.attached;
+    }
+    const parts: string[] = [];
+    if (added) parts.push(`${fa(added)} کارت تازه در «${source.title}» ذخیره شد`);
+    if (attached) parts.push(`${fa(attached)} واژهٔ قبلی به جمله‌های این فصل وصل شد`);
+    showToast(parts.join('؛ ') || 'چیزی برای ذخیره نبود.');
+    const sourceChapters = chaptersOf(source.id, chapters);
+    setActiveSourceId(source.id);
+    setActiveChapterId(sourceChapters.length === 1 ? sourceChapters[0].id : chapterId);
+    setView('TEXTS');
+  };
+
+  // Opens AiTextExtractorView pre-focused on a specific book/chapter from the library.
+  const handleOpenExtractFromLibrary = (sourceId: string, chapterId?: string) => {
+    setActiveSourceId(sourceId);
+    if (chapterId !== undefined) setActiveChapterId(chapterId);
+    openFrom('AI_EXTRACT', 'TEXTS');
+    setView('AI_EXTRACT');
   };
 
   const handleNavigate = (newView: View) => {
@@ -2177,6 +2245,7 @@ export const useAppLogic = () => {
       handleDeleteSource, handleCompleteChunk, handleReadingTime, loadChapterText, handleEditChunk, handleSaveReaderCards,
       handleMarkKnown, handleUnmarkKnown, handleStartSectionReview, dismissSectionReview: () => setSectionReview(null),
       handleCheckCards, handleStartSourceReview, handleReviewCards, handlePrestudyChapter,
+      handleSaveChapterExtractedCards, handleOpenExtractFromLibrary,
       handleFillExtras, handleStopFillExtras, handleSaveCardContent, handleApplyImprovements,
       handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
       themeExercises, handleSaveThemeExercise, handleDeleteThemeExercise,

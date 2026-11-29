@@ -9,11 +9,12 @@
 // function it is given.
 
 import type { CardPlace } from './library';
-import type { Flashcard, PracticeAnswer } from '../types';
+import type { Flashcard, Occurrence, PracticeAnswer } from '../types';
 import { pickLessonCards } from './studyLesson';
 import { heardOn } from './practiceLog';
 import { dayString } from './calendar';
 import { parseJsonFromAiResponse } from './geminiService';
+import { cardHasTheme } from './wordThemes';
 
 import type { PodcastEpisode, PodcastMinutes, PodcastScenario, PodcastSegment, PodcastSpeaker, PodcastWord } from '../types';
 export type { PodcastEpisode, PodcastMinutes, PodcastScenario, PodcastSegment, PodcastSpeaker, PodcastWord };
@@ -25,11 +26,38 @@ export const PODCAST_SCENARIOS: { id: PodcastScenario; titleFa: string; hintFa: 
   { id: 'book', titleFa: 'از کتاب‌های من', hintFa: 'جمله‌های کتاب‌های خودت که این واژه‌ها در آن‌ها بود، با توضیح و بازگویی ساده' },
 ];
 
+export type PodcastWordSource =
+  | { kind: 'smart' }
+  | { kind: 'theme'; themeName: string }
+  | { kind: 'source'; sourceId: string }
+  | { kind: 'deck'; deckId: string };
+
 // Spoken English runs at about 140 words a minute; the words left for the
 // pauses, the slow words and the Persian meanings make up the rest.
 export const SPOKEN_WORDS_PER_MINUTE = 140;
 export const RECALL_PAUSE_SECONDS = 4;
-const wordsFor = (minutes: PodcastMinutes) => (minutes === 20 ? 14 : 10);
+export const wordsForMinutes = (minutes: PodcastMinutes): number => (minutes === 20 ? 14 : 10);
+
+// Filters the learner's vocabulary to the chosen source before picking words.
+export const cardsForPodcastSource = (
+  cards: readonly Flashcard[],
+  source: PodcastWordSource,
+  occurrences: readonly Occurrence[] = [],
+): Flashcard[] => {
+  const live = cards.filter(c => !c.isDeleted && c.kind !== 'grammar' && c.front.trim() && c.back.trim());
+  if (source.kind === 'smart') return live;
+  if (source.kind === 'theme') {
+    return source.themeName ? live.filter(c => cardHasTheme(c, source.themeName)) : [];
+  }
+  if (source.kind === 'deck') {
+    return source.deckId ? live.filter(c => c.deckId === source.deckId) : [];
+  }
+  if (!source.sourceId) return [];
+  const inSource = new Set(
+    occurrences.filter(o => !o.isDeleted && o.sourceId === source.sourceId).map(o => o.cardId),
+  );
+  return live.filter(c => inSource.has(c.id));
+};
 
 // The episode's words: the same choice a timed lesson makes (words missed
 // in quizzes, due reviews most fragile first, a few new ones, then the
@@ -44,14 +72,37 @@ export const pickPodcastWords = (
   minutes: PodcastMinutes,
   now: Date = new Date(),
   heardHere: Set<string> = new Set(),
+  countOverride?: number,
 ): Flashcard[] => {
-  const count = wordsFor(minutes);
+  const count = countOverride ?? wordsForMinutes(minutes);
+  if (count <= 0) return [];
   const heard = new Set([...heardOn(practice, dayString(now)), ...heardHere]);
   const fresh = pickLessonCards(cards.filter(c => !heard.has(c.id)), practice, count, 4, now);
   if (fresh.length >= count || heard.size === 0) return fresh;
   const taken = new Set(fresh.map(c => c.id));
   const again = pickLessonCards(cards.filter(c => heard.has(c.id) && !taken.has(c.id)), practice, count - fresh.length, 4, now);
   return [...fresh, ...again];
+};
+
+// Picks the next best candidate from the same pool when the learner swaps out
+// a word in the preview tray; wraps around previously skipped words only when
+// no other candidate remains in the pool.
+export const nextPodcastReplacement = (
+  pool: Flashcard[],
+  practice: PracticeAnswer[],
+  currentIds: ReadonlySet<string>,
+  skippedIds: ReadonlySet<string>,
+  now: Date = new Date(),
+  heardHere: Set<string> = new Set(),
+): Flashcard | undefined => {
+  const unseen = pool.filter(c => !currentIds.has(c.id) && !skippedIds.has(c.id));
+  if (unseen.length > 0) {
+    return pickPodcastWords(unseen, practice, 15, now, heardHere, 1)[0];
+  }
+  const anyOther = pool.filter(c => !currentIds.has(c.id));
+  return anyOther.length > 0
+    ? pickPodcastWords(anyOther, practice, 15, now, heardHere, 1)[0]
+    : undefined;
 };
 
 interface PartPlan { title: string; share: number; brief: string }

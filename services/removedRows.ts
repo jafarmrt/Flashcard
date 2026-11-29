@@ -34,7 +34,7 @@ export const removedThemeExercise = (exercise: SavedThemeExercise, nowIso: strin
 };
 
 export const removedLesson = (lesson: SavedStudyLesson, nowIso: string): SavedStudyLesson => {
-  const { ratings: _r, ...rest } = lesson;
+  const { ratings: _r, passage: _p, sourceLabelFa: _src, storyRight: _sr, storyTotal: _st, ...rest } = lesson;
   return { ...rest, titleFa: '', cardIds: [], words: [], stages: [], hardCardIds: [], isDeleted: true, updatedAt: nowIso };
 };
 

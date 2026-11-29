@@ -27,6 +27,19 @@ const mergeCollocations = (a: Collocation[] = [], b: Collocation[] = []): Colloc
   return Array.from(seen.values());
 };
 
+const mergeThemes = (a?: string[], b?: string[]): string[] | undefined => {
+  if (!a?.length && !b?.length) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...(a || []), ...(b || [])]) {
+    const t = raw.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out.length > 0 ? out : undefined;
+};
+
 // Keeps the first occurrence of each term, filling its empty fields from later ones.
 export const mergeExtracted = (cards: ExtractedWordCard[]): ExtractedWordCard[] => {
   const byKey = new Map<string, ExtractedWordCard>();
@@ -55,6 +68,8 @@ export const mergeExtracted = (cards: ExtractedWordCard[]): ExtractedWordCard[] 
       wordRoot: prev.wordRoot || card.wordRoot,
       reference: prev.reference || card.reference,
       extrasAt: prev.extrasAt || card.extrasAt,
+      themes: mergeThemes(prev.themes, card.themes),
+      chunkIndex: prev.chunkIndex ?? card.chunkIndex,
     });
   }
   return Array.from(byKey.values());

@@ -105,6 +105,7 @@ const App: React.FC = () => {
         handleCompleteChunk, handleReadingTime, loadChapterText, handleEditChunk, handleSaveReaderCards,
         knownWords, speechAttempts, handleSaveSpeechAttempt, notes, handleSaveNote, sectionReview, handleMarkKnown, handleUnmarkKnown, handleStartSectionReview, dismissSectionReview, handleCheckCards,
         handleStartSourceReview, handleReviewCards, handlePrestudyChapter,
+        handleSaveChapterExtractedCards, handleOpenExtractFromLibrary,
         overlayEdit, openCardEditor, closeCardEditor, saveOverlayEdit,
         handleFillExtras, handleStopFillExtras, extrasProgress, handleSaveCardContent, handleApplyImprovements,
         handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
@@ -221,6 +222,9 @@ const App: React.FC = () => {
             case 'LESSON':
                 return <LessonView
                     cards={visibleFlashcards}
+                    sources={sources}
+                    occurrences={occurrences}
+                    settings={settings}
                     places={places}
                     practice={practice}
                     lessons={studyLessons}
@@ -274,6 +278,7 @@ const App: React.FC = () => {
                     loadText={loadChapterText}
                     onStartSourceReview={handleStartSourceReview}
                     onPrestudyChapter={handlePrestudyChapter}
+                    onExtractSource={handleOpenExtractFromLibrary}
                     notes={notes}
                 />;
             case 'READER':
@@ -337,6 +342,9 @@ const App: React.FC = () => {
             case 'PODCAST':
                 return <PodcastView
                     cards={visibleFlashcards}
+                    decks={visibleDecks}
+                    sources={sources}
+                    occurrences={occurrences}
                     places={places}
                     practice={practice}
                     episodes={podcastEpisodes}
@@ -382,12 +390,22 @@ const App: React.FC = () => {
             case 'AI_EXTRACT':
                 return <AiTextExtractorView
                     decks={visibleDecks}
+                    sources={sources}
+                    chapters={chapters}
+                    loadText={loadChapterText}
+                    initialSourceId={activeSourceId}
+                    initialChapterId={activeChapterId}
                     settings={settings}
                     onUpdateSettings={updateSettings}
                     onSaveExtractedCards={handleSaveExtractedCards}
+                    onSaveChapterExtractedCards={handleSaveChapterExtractedCards}
                     existingFronts={existingFronts}
                     knownTerms={knownTerms}
-                    onCancel={() => setView('TEXTS')}
+                    existingThemes={existingThemes}
+                    onMarkKnown={handleMarkKnown}
+                    onUnmarkKnown={handleUnmarkKnown}
+                    onOpenSettings={() => handleNavigate('SETTINGS')}
+                    onCancel={() => setView(backTo('AI_EXTRACT', 'TEXTS'))}
                     showToast={showToast}
                 />;
             case 'SETTINGS':
@@ -435,7 +453,7 @@ const App: React.FC = () => {
                     onDeleteDeck={handleDeleteDeck}
                     onViewAllCards={() => setView('LIST')}
                     onBulkAdd={() => setView('BULK_ADD')}
-                    onAiExtract={() => setView('AI_EXTRACT')}
+                    onAiExtract={() => handleNavigate('AI_EXTRACT')}
                     onCreateTheme={handleCreateTheme}
                     onRenameTheme={handleRenameTheme}
                     onDeleteTheme={handleDeleteTheme}

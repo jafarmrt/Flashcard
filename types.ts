@@ -320,6 +320,7 @@ export interface ExtractedWordCard extends CardExtras {
   selected?: boolean;
   alreadyInDeck?: boolean; // A card with the same term already exists
   newSense?: boolean; // a card of its own for another meaning of a term that has a card
+  chunkIndex?: number; // section index inside a library chapter when extracted from a chapter
 }
 
 export interface StudySessionOptions {
@@ -463,7 +464,7 @@ export interface SavedThemeExercise {
 // cards, combining FSRS flashcard review, mixed four-choice testing, and
 // contextual sentence consolidation, recorded to that calendar day and synced.
 export type LessonDuration = 30 | 45 | 60;
-export type LessonStageKind = 'review' | 'quiz' | 'cloze';
+export type LessonStageKind = 'review' | 'quiz' | 'story' | 'cloze';
 
 export interface LessonWordSnapshot {
   cardId: string;
@@ -491,6 +492,7 @@ export interface SavedStudyLesson {
   day: string; // YYYY-MM-DD on the device's calendar
   durationMinutes: LessonDuration;
   titleFa: string;
+  sourceLabelFa?: string; // optional book or thematic bundle label when scoped
   status: 'in_progress' | 'completed';
   currentStageIndex: number;
   cardIds: string[];
@@ -499,9 +501,14 @@ export interface SavedStudyLesson {
   reviewedCount: number;
   quizRight: number;
   quizTotal: number;
+  storyRight?: number;
+  storyTotal?: number;
   clozeRight: number;
   clozeTotal: number;
   hardCardIds: string[];
+  // Cohesive novel-context passage generated once for the lesson's story stage
+  // so resuming or replaying never calls AI again.
+  passage?: SavedMicroStory;
   // The rating each card got in this lesson. A card is rated (FSRS and the
   // study log) once per lesson: a resumed review does not ask it again and a
   // miss in the lesson's quiz does not rate it a second time.

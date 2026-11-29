@@ -4,7 +4,7 @@ import {
   buildPodcastPartPrompt, estimatedMinutes, generatePodcastEpisode, offlinePodcast, parsePodcastPart,
   podcastSteps, RECALL_PAUSE_SECONDS, sectionStart, splitSpeech, type PodcastEpisode,
 } from '../services/podcast';
-import type { Flashcard } from '../types';
+import type { Flashcard, Occurrence } from '../types';
 
 const NOW = new Date('2026-11-29T08:00:00Z');
 const card = (id: string, front: string, back: string, extra: Partial<Flashcard> = {}): Flashcard => ({
@@ -182,3 +182,26 @@ test('pieces and silences are joined as 16-bit sound, and old episodes go with t
   assert.deepEqual([gone.segments, gone.words], [[], []], 'no script left in the account');
   assert.deepEqual(liveEpisodes(list).map(e => e.id), ['b', 'c', 'a']);
 });
+
+test('podcast word source filters by theme, book occurrences, or deck, and replacement swaps without repeats', async () => {
+  const { cardsForPodcastSource, nextPodcastReplacement, wordsForMinutes } = await import('../services/podcast');
+  assert.equal(wordsForMinutes(15), 10);
+  assert.equal(wordsForMinutes(20), 14);
+
+  const a = card('a', 'harbor', 'بندر', { deckId: 'd1', themes: ['دریا'], stability: 1 });
+  const b = card('b', 'beacon', 'چراغ راهنما', { deckId: 'd1', themes: ['دریا'], stability: 2 });
+  const c = card('c', 'summit', 'قله', { deckId: 'd2', themes: ['کوهستان'], stability: 3 });
+  const occs: Occurrence[] = [
+    { id: 'o1', cardId: 'a', sourceId: 'book1', chapterId: 'ch1', chunk: 0, sentence: 'At the harbor.', createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z' },
+    { id: 'o2', cardId: 'c', sourceId: 'book1', chapterId: 'ch1', chunk: 2, sentence: 'Near the summit.', createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z' },
+  ];
+
+  assert.deepEqual(cardsForPodcastSource([a, b, c], { kind: 'smart' }, occs).map(x => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(cardsForPodcastSource([a, b, c], { kind: 'theme', themeName: 'دریا' }, occs).map(x => x.id), ['a', 'b']);
+  assert.deepEqual(cardsForPodcastSource([a, b, c], { kind: 'source', sourceId: 'book1' }, occs).map(x => x.id), ['a', 'c']);
+  assert.deepEqual(cardsForPodcastSource([a, b, c], { kind: 'deck', deckId: 'd2' }, occs).map(x => x.id), ['c']);
+
+  assert.equal(nextPodcastReplacement([a, b, c], [], new Set(['a']), new Set(['b']), NOW)?.id, 'c');
+  assert.equal(nextPodcastReplacement([a, b, c], [], new Set(['a']), new Set(['b', 'c']), NOW)?.id, 'b', 'wraps around skipped words when exhausted');
+});
+

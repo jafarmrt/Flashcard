@@ -9,6 +9,12 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.34.0] - 2026-11-29 - Library Extraction, Podcast Control, and Deeper Lessons
+- **Extract words straight from your library:** «استخراج از متن» now connects directly to your books, articles, and texts («از کتابخانهٔ من») alongside pasted text, and every book or chapter page in «کتابخانه» has a shortcut to open it there. Pick the book, the chapter, and whether to scan the whole chapter, unread sections, or a section range; saved cards go to the book's deck and record the exact chapter, section, and sentence where each word appeared.
+- **Better control while reviewing extracted words:** Listen to any extracted word or sentence before saving, assign a thematic bundle («بستهٔ موضوعی») to the whole batch or individual words, or mark familiar words «بلدم» (with instant undo) so they are never suggested again.
+- **Choose and edit your podcast words:** Before making a podcast episode, pick where the words come from («پیشنهاد هوشمند», a thematic bundle, a book, or a deck) and open the word list to remove words, swap any word one by one for the next candidate, or search and add a card of your choice.
+- **Lessons with a fresh context and active recall:** Before starting a 30, 45, or 60 minute lesson, you can choose the word source (smart mix, a book, or a thematic bundle) and preview or adjust the session's words. Lessons now include «متن تازهٔ هم‌بافت»—a new cohesive short passage weaving the lesson's words into an unseen situation—followed by active typed and audio recall («تثبیت فعال املایی و شنیداری») with progressive letter hints instead of upfront multiple-choice buttons.
+
 ## [7.33.1] - 2026-11-29 - Deleted Cards Take No Room
 - **Deleted cards are emptied:** A deleted card kept its meaning, definition, examples, collocations and notes in your account for good; 180 of them were about a third of the card rows. Now it keeps only the mark that it was deleted, so every device still deletes it. Cards, notes, theme exercises, lessons and podcast episodes deleted before are emptied on the server at the next sync, and on your devices after it. Nothing you can see changes.
 - **«حجم داده‌ها»:** The podcast row of the table has its Persian name.

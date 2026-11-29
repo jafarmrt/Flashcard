@@ -1,23 +1,30 @@
 // File: /services/studyLesson.ts
 // Structured timed study lessons (30, 45, or 60 minutes) built deterministically
-// from the learner's own flashcards. Every lesson combines active review, a
-// mixed four-choice test, and contextual sentence consolidation, and is saved
-// under that calendar day (`studyLessons`) so it can be resumed or replayed.
+// from the learner's own flashcards. Every lesson combines active FSRS review,
+// a mixed four-choice quiz, transfer into a novel cohesive passage, and active
+// orthographic/audio consolidation, and is saved under that calendar day
+// (`studyLessons`) so it can be resumed or replayed across devices.
 
 import type {
   Flashcard,
   LessonDuration,
   LessonStageSpec,
   LessonWordSnapshot,
+  Occurrence,
   PerformanceRating,
   PracticeAnswer,
+  SavedMicroStory,
   SavedStudyLesson,
 } from '../types';
 import type { CardPlace } from './library';
+import type { AiRequestOptions } from './geminiService';
+import { parseJsonFromAiResponse } from './geminiService';
+import { aiGenerate } from './aiClient';
 import { dayString } from './calendar';
 import { clozeFor, type Cloze } from './cloze';
 import { mistakeSummary } from './practiceLog';
 import { isDue, isNewCard } from './srsService';
+import { cardHasTheme, offlineMicroStory, parseMicroStory } from './wordThemes';
 
 export interface LessonBlueprint {
   durationMinutes: LessonDuration;
@@ -26,6 +33,7 @@ export interface LessonBlueprint {
   wordCount: number;
   maxNewShare: number;
   quizCount: number;
+  storyCount: number;
   clozeCount: number;
   splitReview: boolean;
   stageSummaryFa: string;
@@ -35,42 +43,69 @@ export const LESSON_BLUEPRINTS: Record<LessonDuration, LessonBlueprint> = {
   30: {
     durationMinutes: 30,
     titleFa: 'آموزش ۳۰ دقیقه‌ای',
-    taglineFa: 'نیم ساعت متمرکز: مرور واژه‌ها، آزمون چهارگزینه‌ای و تثبیت در جمله',
+    taglineFa: 'نیم ساعت متمرکز: مرور فعال، آزمون چندوجهی، متن تازه و تثبیت املایی',
     wordCount: 15,
     maxNewShare: 6,
     quizCount: 10,
+    storyCount: 5,
     clozeCount: 6,
     splitReview: false,
-    stageSummaryFa: '۱۵ واژه · مرور فعال + آزمون ۱۰ سؤالی + ۶ جملهٔ تثبیت',
+    stageSummaryFa: '۱۵ واژه · مرور فعال + آزمون ۱۰ سؤالی + متن تازه + ۶ تمرین نوشتن فعال',
   },
   45: {
     durationMinutes: 45,
     titleFa: 'آموزش ۴۵ دقیقه‌ای',
-    taglineFa: 'چهل‌وپنج دقیقه با عمق بیشتر روی واژه‌های موعددار و اشتباه‌های اخیر',
+    taglineFa: 'چهل‌وپنج دقیقه با عمق بیشتر روی واژه‌های موعددار، متن تازه و تولید فعال',
     wordCount: 22,
     maxNewShare: 8,
     quizCount: 14,
+    storyCount: 6,
     clozeCount: 8,
     splitReview: false,
-    stageSummaryFa: '۲۲ واژه · مرور فعال + آزمون ۱۴ سؤالی + ۸ جملهٔ تثبیت',
+    stageSummaryFa: '۲۲ واژه · مرور فعال + آزمون ۱۴ سؤالی + متن تازه + ۸ تمرین نوشتن فعال',
   },
   60: {
     durationMinutes: 60,
     titleFa: 'آموزش ۶۰ دقیقه‌ای',
-    taglineFa: 'یک ساعت کامل در دو نوبت مرور بی‌خستگی، آزمون جامع و جمع‌بندی در جمله',
+    taglineFa: 'یک ساعت کامل در دو نوبت مرور بی‌خستگی، آزمون، متن تازه و تثبیت پایانی',
     wordCount: 30,
     maxNewShare: 10,
     quizCount: 18,
+    storyCount: 8,
     clozeCount: 10,
     splitReview: true,
-    stageSummaryFa: '۳۰ واژه · دو بخش مرور ۱۵تایی + آزمون ۱۸ سؤالی + ۱۰ جملهٔ تثبیت',
+    stageSummaryFa: '۳۰ واژه · دو بخش مرور ۱۵تایی + آزمون ۱۸ سؤالی + متن تازه + ۱۰ تمرین نوشتن فعال',
   },
 };
 
 export const LESSON_DURATIONS: readonly LessonDuration[] = [30, 45, 60] as const;
 
+export type LessonWordSource =
+  | { kind: 'smart' }
+  | { kind: 'theme'; themeName: string }
+  | { kind: 'source'; sourceId: string };
+
 const stabilityOf = (c: Flashcard): number =>
   typeof c.stability === 'number' ? c.stability : Math.max(0, c.interval || 0);
+
+// Filters the learner's vocabulary to the chosen lesson scope (smart all-cards,
+// a thematic bundle, or a specific book/source).
+export const cardsForLessonSource = (
+  cards: readonly Flashcard[],
+  source: LessonWordSource,
+  occurrences: readonly Occurrence[] = [],
+): Flashcard[] => {
+  const live = cards.filter(c => !c.isDeleted && c.kind !== 'grammar' && c.front.trim() && c.back.trim());
+  if (source.kind === 'smart') return live;
+  if (source.kind === 'theme') {
+    return source.themeName ? live.filter(c => cardHasTheme(c, source.themeName)) : [];
+  }
+  if (!source.sourceId) return [];
+  const inSource = new Set(
+    occurrences.filter(o => !o.isDeleted && o.sourceId === source.sourceId).map(o => o.cardId),
+  );
+  return live.filter(c => inSource.has(c.id));
+};
 
 // Selects up to `targetCount` cards for a timed lesson in priority order:
 //   1. Words with unresolved mistakes in quiz/listening (`mistakeSummary`);
@@ -128,6 +163,26 @@ export const pickLessonCards = (
   return picked;
 };
 
+// Picks the next highest-priority candidate from `pool` when the learner swaps
+// a word out in the pre-lesson preview.
+export const nextLessonReplacement = (
+  pool: Flashcard[],
+  practice: PracticeAnswer[],
+  currentIds: ReadonlySet<string>,
+  skippedIds: ReadonlySet<string>,
+  now: Date = new Date(),
+  newLeft: number = Infinity,
+): Flashcard | undefined => {
+  const unseen = pool.filter(c => !currentIds.has(c.id) && !skippedIds.has(c.id));
+  if (unseen.length > 0) {
+    return pickLessonCards(unseen, practice, 1, 1, now, newLeft)[0];
+  }
+  const anyOther = pool.filter(c => !currentIds.has(c.id));
+  return anyOther.length > 0
+    ? pickLessonCards(anyOther, practice, 1, 1, now, newLeft)[0]
+    : undefined;
+};
+
 const snapshotWord = (
   card: Flashcard,
   places?: Map<string, CardPlace[]>,
@@ -150,6 +205,8 @@ export interface CreateLessonInput {
   id?: string;
   durationMinutes: LessonDuration;
   cards: Flashcard[];
+  chosenCards?: Flashcard[]; // explicit pre-approved word list from the lesson planner
+  sourceLabelFa?: string;
   practice: PracticeAnswer[];
   places?: Map<string, CardPlace[]>;
   today: string;
@@ -161,6 +218,8 @@ export const createStudyLesson = ({
   id,
   durationMinutes,
   cards,
+  chosenCards,
+  sourceLabelFa,
   practice,
   places,
   today,
@@ -168,14 +227,16 @@ export const createStudyLesson = ({
   newLeft,
 }: CreateLessonInput): SavedStudyLesson | null => {
   const blueprint = LESSON_BLUEPRINTS[durationMinutes];
-  const chosen = pickLessonCards(
-    cards,
-    practice,
-    blueprint.wordCount,
-    blueprint.maxNewShare,
-    now,
-    newLeft,
-  );
+  const chosen = chosenCards
+    ? chosenCards.filter(c => !c.isDeleted && c.kind !== 'grammar' && c.front.trim() && c.back.trim())
+    : pickLessonCards(
+        cards,
+        practice,
+        blueprint.wordCount,
+        blueprint.maxNewShare,
+        now,
+        newLeft,
+      );
   if (chosen.length === 0) return null;
 
   const livePoolCount = cards.filter(
@@ -195,7 +256,7 @@ export const createStudyLesson = ({
       kind: 'review',
       titleFa: 'بخش اول مرور واژه‌ها',
       subtitleFa: 'یادآوری فعال معنی و جایگاه واژه‌ها در جمله',
-      estimatedMinutes: Math.round(durationMinutes * 0.27),
+      estimatedMinutes: Math.round(durationMinutes * 0.22),
       cardIds: part1,
       targetCount: part1.length,
       completed: false,
@@ -205,7 +266,7 @@ export const createStudyLesson = ({
       kind: 'review',
       titleFa: 'بخش دوم مرور واژه‌ها',
       subtitleFa: 'ادامهٔ مرور با حفظ تمرکز و ثبت زمان‌بندی مرور بعدی',
-      estimatedMinutes: Math.round(durationMinutes * 0.27),
+      estimatedMinutes: Math.round(durationMinutes * 0.22),
       cardIds: part2,
       targetCount: part2.length,
       completed: false,
@@ -216,7 +277,7 @@ export const createStudyLesson = ({
       kind: 'review',
       titleFa: 'مرور فعال واژه‌ها',
       subtitleFa: 'بررسی کارت‌های منتخب و به‌روزرسانی زمان مرور هر واژه',
-      estimatedMinutes: Math.round(durationMinutes * 0.46),
+      estimatedMinutes: Math.round(durationMinutes * 0.4),
       cardIds,
       targetCount: cardIds.length,
       completed: false,
@@ -229,10 +290,24 @@ export const createStudyLesson = ({
       id: 'quiz-1',
       kind: 'quiz',
       titleFa: 'آزمون چهارگزینه‌ای جلسه',
-      subtitleFa: 'سنجش ترکیبی معنی و جای خالی از همین واژه‌ها',
-      estimatedMinutes: Math.round(durationMinutes * 0.3),
+      subtitleFa: 'سنجش ترکیبی معنی و تمایز واژه‌های همین جلسه',
+      estimatedMinutes: Math.round(durationMinutes * 0.23),
       cardIds,
       targetCount: quizCount,
+      completed: false,
+    });
+  }
+
+  const storyCount = Math.min(chosen.length, blueprint.storyCount);
+  if (storyCount >= 2) {
+    stages.push({
+      id: 'story-1',
+      kind: 'story',
+      titleFa: 'متن تازهٔ هم‌بافت',
+      subtitleFa: 'مواجهه با واژه‌های جلسه در یک متن و موقعیت تازه بیرون از جملهٔ قبلی',
+      estimatedMinutes: Math.max(4, Math.round(durationMinutes * 0.19)),
+      cardIds,
+      targetCount: storyCount,
       completed: false,
     });
   }
@@ -241,10 +316,10 @@ export const createStudyLesson = ({
   stages.push({
     id: 'cloze-1',
     kind: 'cloze',
-    titleFa: 'تثبیت در جمله و جمع‌بندی',
-    subtitleFa: 'فراخوانی واژه‌ها در بافت جمله با اولویت واژه‌های دشوار همین جلسه',
+    titleFa: 'تثبیت فعال املایی و شنیداری',
+    subtitleFa: 'فراخوانی و نوشتن فعال واژه‌ها با کمک صدا و جمله (با اولویت واژه‌های دشوار)',
     estimatedMinutes: Math.max(
-      5,
+      4,
       durationMinutes - stages.reduce((sum, s) => sum + s.estimatedMinutes, 0),
     ),
     cardIds,
@@ -258,6 +333,7 @@ export const createStudyLesson = ({
     day: today,
     durationMinutes,
     titleFa: blueprint.titleFa,
+    ...(sourceLabelFa?.trim() ? { sourceLabelFa: sourceLabelFa.trim() } : {}),
     status: 'in_progress',
     currentStageIndex: 0,
     cardIds,
@@ -266,6 +342,8 @@ export const createStudyLesson = ({
     reviewedCount: 0,
     quizRight: 0,
     quizTotal: 0,
+    storyRight: 0,
+    storyTotal: 0,
     clozeRight: 0,
     clozeTotal: 0,
     hardCardIds: [],
@@ -306,12 +384,24 @@ export const withoutLessonRating = (
   return { ...lesson, ratings: rest, updatedAt: nowIso };
 };
 
+// Saves the generated novel passage on the lesson so resuming or replaying
+// opens the exact same text without another AI call.
+export const withLessonPassage = (
+  lesson: SavedStudyLesson,
+  passage: SavedMicroStory,
+  nowIso: string = new Date().toISOString(),
+): SavedStudyLesson => ({
+  ...lesson,
+  passage,
+  updatedAt: nowIso,
+});
+
 // The cards of a stage still to be rated in this lesson.
 export const unratedCardIds = (cardIds: string[], ratings: SavedStudyLesson['ratings']): string[] =>
   cardIds.filter(id => !ratings?.[id]);
 
 // A review stage's result from the lesson's ratings: Good and Easy count as
-// right, Again and Hard make the card one to come back to in the last stage.
+// right, Again and Hard make the card one to come back to in later stages.
 export const reviewStageResult = (cardIds: string[], ratings: SavedStudyLesson['ratings']) => {
   let rightCount = 0;
   const hardIds: string[] = [];
@@ -349,6 +439,8 @@ export const completeLessonStage = (
   let reviewedCount = lesson.reviewedCount;
   let quizRight = lesson.quizRight;
   let quizTotal = lesson.quizTotal;
+  let storyRight = lesson.storyRight ?? 0;
+  let storyTotal = lesson.storyTotal ?? 0;
   let clozeRight = lesson.clozeRight;
   let clozeTotal = lesson.clozeTotal;
 
@@ -359,6 +451,9 @@ export const completeLessonStage = (
   } else if (targetStage.kind === 'quiz') {
     quizRight = result.rightCount;
     quizTotal = result.totalCount;
+  } else if (targetStage.kind === 'story') {
+    storyRight = result.rightCount;
+    storyTotal = result.totalCount;
   } else if (targetStage.kind === 'cloze') {
     clozeRight = result.rightCount;
     clozeTotal = result.totalCount;
@@ -375,6 +470,8 @@ export const completeLessonStage = (
     reviewedCount,
     quizRight,
     quizTotal,
+    storyRight,
+    storyTotal,
     clozeRight,
     clozeTotal,
     hardCardIds: mergedHard,
@@ -384,17 +481,198 @@ export const completeLessonStage = (
   };
 };
 
+// --- Stage 3: Novel Cohesive Passage (Transfer to Unseen Context) ------------
+
+const rehydrateLessonCard = (
+  cardId: string,
+  byId: Map<string, Flashcard>,
+  lesson: SavedStudyLesson,
+): Flashcard | undefined => {
+  const live = byId.get(cardId);
+  if (live) return live;
+  const snap = lesson.words.find(w => w.cardId === cardId);
+  if (!snap) return undefined;
+  return {
+    id: snap.cardId,
+    deckId: 'lesson',
+    front: snap.front,
+    back: snap.back,
+    ...(snap.partOfSpeech ? { partOfSpeech: snap.partOfSpeech } : {}),
+    ...(snap.sentence ? { sourceSentence: snap.sentence } : {}),
+    repetition: 0,
+    easinessFactor: 2.5,
+    interval: 0,
+    dueDate: lesson.createdAt,
+    createdAt: lesson.createdAt,
+    updatedAt: lesson.updatedAt,
+  };
+};
+
+// Picks the lesson words that benefit most from seeing a fresh, unfamiliar
+// context: words marked hard/missed in earlier stages first, then new or
+// low-stability words.
+export const pickLessonPassageCards = (
+  lesson: SavedStudyLesson,
+  allCards: readonly Flashcard[],
+  limitOverride?: number,
+): Flashcard[] => {
+  const byId = new Map(allCards.filter(c => !c.isDeleted).map(c => [c.id, c]));
+  const storyStage = lesson.stages.find(s => s.kind === 'story');
+  const limit = limitOverride ?? storyStage?.targetCount ?? Math.min(6, lesson.cardIds.length);
+  const hardSet = new Set(lesson.hardCardIds);
+
+  const candidates = lesson.cardIds
+    .map(id => rehydrateLessonCard(id, byId, lesson))
+    .filter((c): c is Flashcard => !!c && !!c.front.trim() && !!c.back.trim());
+
+  const hardFirst = candidates.filter(c => hardSet.has(c.id));
+  const rest = candidates
+    .filter(c => !hardSet.has(c.id))
+    .sort((a, b) => {
+      const aNew = isNewCard(a) ? 0 : 1;
+      const bNew = isNewCard(b) ? 0 : 1;
+      if (aNew !== bNew) return aNew - bNew;
+      return stabilityOf(a) - stabilityOf(b);
+    });
+
+  return [...hardFirst, ...rest].slice(0, Math.max(1, limit));
+};
+
+export const buildLessonPassagePrompt = (
+  cards: readonly Flashcard[],
+  places?: Map<string, CardPlace[]>,
+  userLevel = 'B1-B2',
+  sourceLabelFa?: string,
+): string => {
+  const wordLines = cards.map((c, i) => {
+    const knownSentence =
+      places?.get(c.id)?.find(p => p.sentence?.trim())?.sentence?.trim() ||
+      c.sourceSentence?.trim();
+    return `${i + 1}. ${c.front.trim()}${c.partOfSpeech ? ` (${c.partOfSpeech})` : ''} — sense: ${c.back.trim()}${
+      knownSentence ? `\n   Old sentence (DO NOT reuse this context): "${knownSentence}"` : ''
+    }`;
+  });
+
+  return `Write a fresh, cohesive short English passage or everyday story (90 to 145 words, CEFR ${userLevel}) for a Persian learner${
+    sourceLabelFa ? ` (studying "${sourceLabelFa}")` : ''
+  }.
+The goal is CONTEXT TRANSFER: weave EVERY target word below naturally into ONE connected, believable new situation that is clearly DIFFERENT from the learner's old sentences, so they recognize the words in an unseen context.
+Wrap the FIRST occurrence of each target word in double brackets as [[base_word|surface_form_in_sentence]], for example [[harbor|harbors]] or [[reluctant|reluctant]].
+
+Target words:
+${wordLines.join('\n')}
+
+Return ONLY one JSON object:
+{
+  "titleFa": "یک عنوان کوتاه و طبیعی فارسی برای این متن تازه",
+  "story": "The fresh English passage containing [[base_word|surface]] markers...",
+  "translationFa": "ترجمهٔ روان و دقیق کل متن به فارسی"
+}`;
+};
+
+// Offline / zero-key fallback: prefers card example sentences different from
+// the book sentence when available, so even without AI the learner meets an
+// alternate sentence where possible.
+export const offlineLessonPassage = (
+  cards: Flashcard[],
+  places?: Map<string, CardPlace[]>,
+): SavedMicroStory | null => {
+  if (cards.length === 0) return null;
+  const adjusted = cards.map(c => {
+    const bookSent = places?.get(c.id)?.find(p => p.sentence?.trim())?.sentence?.trim() || c.sourceSentence?.trim();
+    const altExample = (c.exampleSentenceTarget || []).find(
+      ex => ex.trim() && ex.trim().toLowerCase() !== (bookSent || '').toLowerCase(),
+    );
+    return altExample ? { ...c, sourceSentence: altExample } : c;
+  });
+  const built = offlineMicroStory('این جلسه', adjusted, altExampleMap(adjusted, places));
+  if (!built) return null;
+  return {
+    ...built,
+    titleFa: 'متن تمرینی واژه‌های جلسه (آفلاین)',
+  };
+};
+
+const altExampleMap = (
+  adjusted: Flashcard[],
+  places?: Map<string, CardPlace[]>,
+): Map<string, CardPlace[]> | undefined => {
+  if (!places) return undefined;
+  const out = new Map<string, CardPlace[]>();
+  for (const c of adjusted) {
+    const hasAlt = (c.exampleSentenceTarget || []).some(ex => ex.trim() === c.sourceSentence?.trim());
+    if (!hasAlt) {
+      const p = places.get(c.id);
+      if (p) out.set(c.id, p);
+    }
+  }
+  return out;
+};
+
+export const generateLessonPassage = async (opts: {
+  lesson: SavedStudyLesson;
+  allCards: readonly Flashcard[];
+  places?: Map<string, CardPlace[]>;
+  aiOptions?: AiRequestOptions;
+  userLevel?: string;
+  generate?: (prompt: string) => Promise<string>;
+}): Promise<SavedMicroStory | null> => {
+  const chosen = pickLessonPassageCards(opts.lesson, opts.allCards);
+  if (chosen.length === 0) return null;
+  const runGenerate =
+    opts.generate ||
+    (async (prompt: string) => (await aiGenerate(opts.aiOptions, { contents: prompt }, 'practice')).text);
+  try {
+    const prompt = buildLessonPassagePrompt(
+      chosen,
+      opts.places,
+      opts.userLevel || 'B1-B2',
+      opts.lesson.sourceLabelFa,
+    );
+    const raw = parseJsonFromAiResponse(await runGenerate(prompt)) as {
+      titleFa?: string;
+      story?: string;
+      translationFa?: string;
+    } | null;
+    const built = parseMicroStory(raw, opts.lesson.titleFa, chosen);
+    if (built && built.blanks.length >= Math.min(2, chosen.length)) {
+      return built;
+    }
+  } catch {
+    // Offline or no AI key: fall through to deterministic passage.
+  }
+  return offlineLessonPassage(chosen, opts.places);
+};
+
+// --- Stage 4: Active Orthographic & Audio Consolidation ----------------------
+
 export interface LessonClozeItem {
   cardId: string;
   front: string;
   back: string;
   cloze: Cloze | null;
-  options: string[]; // 4 English choices (including the exact surface answer or front) for quick tap or check
+  options: string[]; // 4 choices kept only as a secondary step-2 hint if the learner is stuck
   correctOption: string;
 }
 
+// Builds a non-spoiling orthographic mask for step-1 hint (e.g. "harbor" -> "h _ _ _ _ r").
+export const clozeHintMask = (answer: string): string => {
+  const clean = answer.trim();
+  if (!clean) return '';
+  return clean
+    .split(/\s+/)
+    .map(word => {
+      const chars = Array.from(word);
+      if (chars.length <= 2) return `${chars[0]} _`;
+      if (chars.length <= 4) return `${chars[0]} ${Array(chars.length - 1).fill('_').join(' ')}`;
+      return `${chars[0]} ${Array(chars.length - 2).fill('_').join(' ')} ${chars[chars.length - 1]}`;
+    })
+    .join('   ');
+};
+
 // Builds the final consolidation items for the lesson, putting words marked
-// hard/missed during earlier stages first so nothing stays half-learned.
+// hard/missed during earlier stages (review, quiz, or novel passage) first so
+// nothing stays half-learned.
 export const buildLessonClozeItems = (
   lesson: SavedStudyLesson,
   allCards: Flashcard[],

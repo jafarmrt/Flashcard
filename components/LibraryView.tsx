@@ -55,6 +55,7 @@ interface LibraryViewProps {
   loadText: (chapterId: string) => Promise<ChapterText>;
   onStartSourceReview: (sourceId: string, chapterId?: string, mode?: StudyMode) => void;
   onPrestudyChapter: (chapterId: string, picks: { item: ExtractedWordCard; chunk: number }[]) => Promise<void>;
+  onExtractSource?: (sourceId: string, chapterId?: string) => void;
   notes?: TextNote[]; // notes and kept translations, for a book's notes tab
 }
 
@@ -258,18 +259,33 @@ const SourcePage: React.FC<LibraryViewProps & { source: Source }> = props => {
           {!progress.finished && progress.done > 0 && <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-3 py-1">حدود {fa(minutesFor(wordsLeft, wpm))} دقیقه تا پایان</span>}
         </div>
         {source.url && <a href={source.url} target="_blank" rel="noopener noreferrer" dir="ltr" className="font-en text-xs text-brand-500 dark:text-brand-300 truncate hover:underline">{source.url}</a>}
-        {scopeCards.length > 0 && (
+        {(scopeCards.length > 0 || props.onExtractSource) && (
           <div className="flex flex-wrap gap-2 pt-1">
-            <button type="button" onClick={() => props.onStartSourceReview(source.id, scopeChapter?.id, 'cloze')} title="هر واژه در جمله‌ای از همین کتاب، با جای خالی"
-              className="min-h-[44px] px-4 rounded-xl bg-ink text-white dark:bg-white dark:text-ink font-bold inline-flex items-center gap-2">
-              {scopeChapter ? 'مرور واژه‌های این فصل' : 'مرور واژه‌های این کتاب'}
-              <span className="rounded-full bg-white/20 dark:bg-ink/10 text-xs px-2 py-0.5">{scopeDue > 0 ? `${fa(scopeDue)} موعد` : `${fa(scopeCards.length)} کارت`}</span>
-            </button>
-            <button type="button" onClick={() => props.onStartSourceReview(source.id, scopeChapter?.id, 'flip')}
-              title="کارت‌ها را برگردان و ببین یادت هست یا نه"
-              className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold">
-              مرور با برگرداندن کارت
-            </button>
+            {scopeCards.length > 0 && (
+              <>
+                <button type="button" onClick={() => props.onStartSourceReview(source.id, scopeChapter?.id, 'cloze')} title="هر واژه در جمله‌ای از همین کتاب، با جای خالی"
+                  className="min-h-[44px] px-4 rounded-xl bg-ink text-white dark:bg-white dark:text-ink font-bold inline-flex items-center gap-2">
+                  {scopeChapter ? 'مرور واژه‌های این فصل' : 'مرور واژه‌های این کتاب'}
+                  <span className="rounded-full bg-white/20 dark:bg-ink/10 text-xs px-2 py-0.5">{scopeDue > 0 ? `${fa(scopeDue)} موعد` : `${fa(scopeCards.length)} کارت`}</span>
+                </button>
+                <button type="button" onClick={() => props.onStartSourceReview(source.id, scopeChapter?.id, 'flip')}
+                  title="کارت‌ها را برگردان و ببین یادت هست یا نه"
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold">
+                  مرور با برگرداندن کارت
+                </button>
+              </>
+            )}
+            {props.onExtractSource && chapters.length > 0 && (
+              <button
+                type="button"
+                onClick={() => props.onExtractSource?.(source.id, activeChapter?.id || next?.chapter.id || chapters[0]?.id)}
+                title="استخراج واژه‌ها و عبارت‌های این فصل با ثبت جایگاه در کتاب"
+                className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold text-sm inline-flex items-center gap-1.5"
+              >
+                <Icon.Bolt size={16} />
+                <span>{scopeChapter ? 'استخراج واژه‌های این فصل' : 'استخراج واژه‌های متن'}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
