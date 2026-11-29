@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerCard, bringBack, calculateSrs, isDue, previewIntervals } from '../services/srsService';
-import { heardAnswers, heardOn, mistakeSummary, newPracticeAnswer } from '../services/practiceLog';
+import { heardOn, mistakeSummary, newPracticeAnswer } from '../services/practiceLog';
+import { withHeard } from '../services/heardToday';
 import { pickPodcastWords } from '../services/podcast';
 import type { Flashcard } from '../types';
 
@@ -57,16 +58,42 @@ test('the user\'s own day decides what is due on a server in UTC', () => {
 
 test('words heard in the car are kept once a day, stay out of the mistakes, and the next podcast picks others', () => {
   const cards = Array.from({ length: 14 }, (_, i) => learned(`w${i}`, -1, { lapses: 14 - i }));
-  const practice = heardAnswers(['w0', 'w1', 'w0'], [], NOW);
-  assert.equal(practice.length, 2);
-  assert.equal(heardAnswers(['w0', 'w2'], practice, NOW).length, 1, 'w0 was already heard today');
-  assert.deepEqual([...heardOn(practice, '2026-11-29')].sort(), ['w0', 'w1']);
+  // Rows of kind "heard" written by 7.30.0 still count.
+  const practice = [newPracticeAnswer({ cardId: 'w0', kind: 'heard', right: true }, NOW)];
+  assert.deepEqual([...heardOn(practice, '2026-11-29')], ['w0']);
+  const today = withHeard(withHeard({ day: '2026-11-28', ids: ['old'] }, ['w1', 'w0'], '2026-11-29'), ['w1'], '2026-11-29');
+  assert.deepEqual(today, { day: '2026-11-29', ids: ['w1', 'w0'] }, 'once each, today only');
+  const heardHere = new Set(today.ids);
   const wrong = newPracticeAnswer({ cardId: 'w5', kind: 'quiz', right: false }, NOW);
   assert.deepEqual(mistakeSummary([...practice, wrong], cards, '2026-11-29').words.map(w => w.card.id), ['w5'], 'hearing is not a mistake');
 
-  const picked = pickPodcastWords(cards, practice, 15, NOW).map(c => c.id);
+  const picked = pickPodcastWords(cards, practice, 15, NOW, heardHere).map(c => c.id);
   assert.equal(picked.length, 10);
   assert.ok(!picked.includes('w0') && !picked.includes('w1'), 'the heard words wait while others remain');
-  const all = pickPodcastWords(cards.slice(0, 11), practice, 15, NOW).map(c => c.id);
+  const all = pickPodcastWords(cards.slice(0, 11), practice, 15, NOW, heardHere).map(c => c.id);
   assert.equal(all.length, 10, 'when too few remain, heard ones fill the episode');
+});
+
+test('a deleted note, theme exercise or lesson keeps nothing of what it held', async () => {
+  const { removedLesson, removedNote, removedThemeExercise } = await import('../services/removedRows');
+  const at = '2026-11-29T12:00:00.000Z';
+  const note = removedNote({ id: 'n', sourceId: 's', chapterId: 'c', chunk: 0, kind: 'translation', from: 0, to: 3, quote: 'four words here too', text: 'ترجمه', by: 'Gemini', createdAt: at, updatedAt: at }, at);
+  assert.deepEqual([note.quote, note.text, note.by, note.isDeleted, note.sourceId], ['', '', undefined, true, 's']);
+  const ex = removedThemeExercise({ id: 'e', themeName: 't', kind: 'story', titleFa: 'داستان', cardIds: ['a'], targetWords: ['w'], story: { title: 'x' } as any, createdAt: at, updatedAt: at }, at);
+  assert.deepEqual([ex.cardIds, ex.targetWords, ex.story, ex.isDeleted], [[], [], undefined, true]);
+  const lesson = removedLesson({ id: 'l', day: '2026-11-29', durationMinutes: 30, titleFa: 'جلسه', status: 'completed', currentStageIndex: 2, cardIds: ['a'], words: [{ cardId: 'a', front: 'w', back: 'م' } as any], stages: [], reviewedCount: 1, quizRight: 1, quizTotal: 1, clozeRight: 0, clozeTotal: 0, hardCardIds: ['a'], ratings: { a: 'GOOD' }, elapsedSeconds: 60, startedAt: at, createdAt: at, updatedAt: at }, at);
+  assert.deepEqual([lesson.words, lesson.cardIds, lesson.hardCardIds, lesson.ratings, lesson.isDeleted], [[], [], [], undefined, true]);
+});
+
+test('the month\'s practice counts lessons, first answers and where reviews were done', async () => {
+  const { practiceMonth } = await import('../services/practiceStats');
+  const lesson = (id: string, day: string, seconds: number, extra = {}) => ({ id, day, elapsedSeconds: seconds, ...extra }) as any;
+  const answer = (day: string, right: boolean, kind = 'quiz') => ({ id: `${day}-${right}-${kind}`, cardId: 'c', kind, right, day }) as any;
+  const m = practiceMonth(
+    [lesson('a', '2026-11-29', 1800), lesson('b', '2026-11-10', 2700), lesson('old', '2026-10-01', 3600), lesson('gone', '2026-11-28', 600, { isDeleted: true })],
+    [answer('2026-11-29', true), answer('2026-11-29', false), answer('2026-11-20', true, 'listening'), answer('2026-11-29', true, 'heard'), answer('2026-09-01', false)],
+    [{ cardId: 'c', date: '2026-11-29', rating: 'GOOD', source: 'telegram' }, { cardId: 'c', date: '2026-11-29', rating: 'GOOD', source: 'lesson' }, { cardId: 'c', date: '2026-11-02', rating: 'AGAIN' }],
+    '2026-11-29',
+  );
+  assert.deepEqual(m, { lessons: 2, lessonMinutes: 75, answers: 3, right: 2, percent: 67, reviews: { review: 1, lesson: 1, telegram: 1 } });
 });

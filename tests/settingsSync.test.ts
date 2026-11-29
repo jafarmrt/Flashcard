@@ -1,7 +1,7 @@
 import { geminiAudioOptions, usableModel } from '../services/aiSettings';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyIncomingSettings, newerSettings, toSyncedSettings } from '../services/settingsSync';
+import { applyIncomingSettings, newerSettings, stampChanges, toSyncedSettings } from '../services/settingsSync';
 
 test('the AI key never leaves the device', () => {
   const synced = toSyncedSettings({ bulkAddConcurrency: 40, customApiKey: 'secret' });
@@ -35,6 +35,36 @@ test('older or unstamped cloud settings leave the device alone', () => {
 test('a device that never saved settings takes the cloud ones', () => {
   assert.deepEqual(applyIncomingSettings({}, { bulkAddConcurrency: 60, updatedAt: '2026-10-08T09:00:00Z' }),
     { bulkAddConcurrency: 60, updatedAt: '2026-10-08T09:00:00Z' });
+});
+
+test('two devices that changed different settings both keep their change', () => {
+  const start = { theme: 'light' as const, driveFlaggedCardIds: [] as string[], updatedAt: '2026-11-01T00:00:00Z' };
+  // The phone marks a word while driving; the laptop, not yet synced, changes the theme later.
+  const phone = { ...start, ...stampChanges(start, { driveFlaggedCardIds: ['c1'] }, '2026-11-29T08:00:00Z') };
+  const laptop = { ...start, ...stampChanges(start, { theme: 'dark' }, '2026-11-29T09:00:00Z') };
+  const server = newerSettings(phone, undefined);
+  const merged = newerSettings(laptop, server)!;
+  assert.equal(merged.theme, 'dark');
+  assert.deepEqual(merged.driveFlaggedCardIds, ['c1'], 'the marked word is not lost to the theme');
+  assert.equal(merged.updatedAt, '2026-11-29T09:00:00.000Z');
+  assert.deepEqual(newerSettings(server, laptop), merged, 'the same either way round');
+
+  // The phone takes the merged settings; the laptop's own record is already them.
+  const onPhone = applyIncomingSettings(phone, merged)!;
+  assert.equal(onPhone.theme, 'dark');
+  assert.deepEqual(onPhone.driveFlaggedCardIds, ['c1']);
+  assert.equal(applyIncomingSettings(merged, merged), null);
+});
+
+test('a removed setting stays removed, and the type size stays on each device', () => {
+  const start = { podcastPersian: true, readerFontSize: 3, updatedAt: '2026-11-01T00:00:00Z' };
+  const off = { ...start, ...stampChanges(start, { podcastPersian: undefined }, '2026-11-29T08:00:00Z') };
+  const merged = newerSettings(JSON.parse(JSON.stringify(off)), start)!;
+  assert.equal(merged.podcastPersian, undefined);
+  assert.equal(merged.readerFontSize, undefined, 'not sent');
+  const other = applyIncomingSettings({ readerFontSize: 1, podcastPersian: true, updatedAt: '2026-11-01T00:00:00Z' }, merged)!;
+  assert.equal(other.readerFontSize, 1, 'kept on the device');
+  assert.equal(other.podcastPersian, undefined);
 });
 
 test('usableModel keeps a model only with the provider it belongs to', () => {

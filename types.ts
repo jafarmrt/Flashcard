@@ -185,7 +185,8 @@ export interface Settings {
     podcastScenario?: 'story' | 'dialogue' | 'coach' | 'book'; // how the word podcast is told (services/podcast)
     podcastMinutes?: 15 | 20; // the length of a podcast episode
     podcastPersian?: boolean; // the card's Persian meaning after each word in the podcast (English only when off)
-    updatedAt?: string; // when settings last changed; the newest wins across devices
+    updatedAt?: string; // when settings last changed
+    fieldsAt?: Record<string, string>; // when each setting last changed: across devices each field's newest wins (services/settingsSync)
 }
 
 // A book, an article or a pasted text in the library. Its words go to one

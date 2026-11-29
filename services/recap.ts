@@ -65,6 +65,22 @@ const cacheKey = (chapterId: string, chunk: number) => `lc_recap:${chapterId}:${
 export const savedRecap = (chapterId: string, chunk: number): Recap | null => {
   try { return JSON.parse(localStorage.getItem(cacheKey(chapterId, chunk)) || 'null'); } catch { return null; }
 };
+// The newest few only: one is made each time a book is opened after some
+// days away, and they were never removed.
+export const MAX_RECAPS = 20;
+export const recapsToDrop = (kept: { key: string; at: number }[], max = MAX_RECAPS): string[] =>
+  [...kept].sort((a, b) => b.at - a.at).slice(max).map(k => k.key);
 export const keepRecap = (chapterId: string, chunk: number, recap: Recap) => {
-  try { localStorage.setItem(cacheKey(chapterId, chunk), JSON.stringify(recap)); } catch { /* full or private */ }
+  try {
+    localStorage.setItem(cacheKey(chapterId, chunk), JSON.stringify({ ...recap, at: Date.now() }));
+    const kept: { key: string; at: number }[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith('lc_recap:')) continue;
+      let at = 0;
+      try { at = Number(JSON.parse(localStorage.getItem(key) || '{}').at) || 0; } catch { /* unreadable: oldest */ }
+      kept.push({ key, at });
+    }
+    for (const key of recapsToDrop(kept)) localStorage.removeItem(key);
+  } catch { /* full or private */ }
 };

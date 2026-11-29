@@ -81,6 +81,21 @@ test('restoring keeps rows that are here; rows deleted here come back under new 
   assert.equal(plan.chapterTexts[0].id, chapter.id, 'the text follows its chapter');
 });
 
+test('settings and the profile travel in the file and fill only what this device lacks', () => {
+  const source = { ...account(), settings: { theme: 'dark' as const, newCardsPerDay: 10, podcastScenario: 'story' as const, updatedAt: T }, profile: { id: 1, firstName: 'Sara', bio: 'reader' } };
+  const backup = readBackup(JSON.stringify(makeBackup(source, '7.32.0', NOW)));
+  assert.equal(backup.data.settings?.newCardsPerDay, 10);
+  assert.equal(backup.data.profile?.firstName, 'Sara');
+
+  const here = { ...empty(), settings: { theme: 'light' as const }, profile: { id: 1, firstName: '', bio: 'mine' } };
+  const plan = planRestore(backup, here, () => 'new', NOW);
+  assert.deepEqual(plan.settings, { newCardsPerDay: 10, podcastScenario: 'story' }, 'the theme chosen here stays');
+  assert.deepEqual(plan.profile, { firstName: 'Sara' });
+  assert.equal(plan.counts.settings, 2);
+  const again = planRestore(backup, { ...here, settings: { ...here.settings, ...plan.settings }, profile: { ...here.profile, ...plan.profile } }, () => 'new', NOW);
+  assert.equal(again.counts.settings, 0);
+});
+
 test('restoring twice adds nothing the second time', () => {
   const backup = makeBackup(account(), '7.13.0', NOW);
   const plan = planRestore(backup, account(), () => 'new', NOW);

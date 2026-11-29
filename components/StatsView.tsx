@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { dueForecast, retention, vocabulary } from '../services/memoryStats';
 import { dayString } from '../services/calendar';
 import { db } from '../services/localDBService';
-import type { Chapter, Flashcard, KnownWord, Occurrence, Source, StudyLog } from '../types';
+import type { Chapter, Flashcard, KnownWord, Occurrence, PracticeAnswer, SavedStudyLesson, Source, StudyLog } from '../types';
+import { practiceMonth } from '../services/practiceStats';
 import { stageCounts, STAGE_NAMES, type MasteryStage } from '../services/masteryService';
 import { bookGrowth, hardestWords, isLearned, readingSummary, reviewsPerDay, yearGrid, type BookGrowth } from '../services/readingStats';
 import { lastDays, minutes as toMinutes, readingByDay, totalOf, wordsPerMinute } from '../services/readingTime';
@@ -19,7 +20,12 @@ interface StatsViewProps {
   chapters?: Chapter[];
   knownWords?: KnownWord[];
   userLevel?: string;
+  studyLessons?: SavedStudyLesson[];
+  practice?: PracticeAnswer[];
 }
+
+const NO_LESSONS: SavedStudyLesson[] = [];
+const NO_PRACTICE: PracticeAnswer[] = [];
 
 const WEEKS = 12;
 const LINE_COLORS = ['#5B4BDB', '#0EA5E9', '#10B981', '#F59E0B', '#F43F5E'];
@@ -100,7 +106,7 @@ const GrowthChart: React.FC<{ books: BookGrowth[] }> = ({ books }) => {
   );
 };
 
-export const StatsView: React.FC<StatsViewProps> = ({ cards, sources, occurrences, onReviewCards, onOpenSource, chapters = [], knownWords = [], userLevel }) => {
+export const StatsView: React.FC<StatsViewProps> = ({ cards, sources, occurrences, onReviewCards, onOpenSource, chapters = [], knownWords = [], userLevel, studyLessons = NO_LESSONS, practice = NO_PRACTICE }) => {
   const [logs, setLogs] = useState<StudyLog[] | null>(null);
 
   useEffect(() => {
@@ -137,6 +143,8 @@ export const StatsView: React.FC<StatsViewProps> = ({ cards, sources, occurrence
       coverage: profile ? coverageOf(profile, userLevel, known).percent : null,
     };
   }).filter(r => r.progress.done > 0 || r.minutes > 0).sort((a, b) => b.source.updatedAt.localeCompare(a.source.updatedAt)), [sources, chapters, userLevel, known]);
+
+  const practiced = useMemo(() => practiceMonth(studyLessons, practice, logs || [], dayString(new Date())), [studyLessons, practice, logs]);
 
   const memory = useMemo(() => ({
     retention: retention(logs || [], dayString(new Date())),
@@ -218,6 +226,22 @@ export const StatsView: React.FC<StatsViewProps> = ({ cards, sources, occurrence
 
       <Panel title="مرورهای هر روز" hint={`${fa(activeDays)} روز از ۳۰ روز اخیر مطالعه کردی.`}>
         <ActivityBars days={days} />
+      </Panel>
+
+      <Panel title="جلسه‌ها و تمرین‌ها" hint="در ۳۰ روز اخیر: جلسه‌های آموزشی، جواب اول آزمون‌ها و شنیدن، و این‌که مرورها کجا انجام شد.">
+        <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {([
+            [fa(practiced.lessons), `جلسهٔ آموزشی · ${fa(practiced.lessonMinutes)} دقیقه`, 'text-brand-600 dark:text-brand-300'],
+            [practiced.percent === null ? '—' : `${fa(practiced.percent)}٪`, `جواب اول درست در ${fa(practiced.answers)} سؤال`, 'text-emerald-700 dark:text-emerald-300'],
+            [fa(practiced.reviews.review + practiced.reviews.lesson), `مرور در برنامه · ${fa(practiced.reviews.lesson)} در جلسه‌ها`, 'text-ink dark:text-white'],
+            [fa(practiced.reviews.telegram), 'مرور در تلگرام', 'text-ink dark:text-white'],
+          ] as const).map(([value, label, tone]) => (
+            <div key={label} className="rounded-2xl bg-slate-50 dark:bg-slate-900/50 p-3 flex flex-col-reverse gap-1">
+              <dt className="text-xs text-ink-muted dark:text-slate-400">{label}</dt>
+              <dd className={`text-2xl font-extrabold ${tone}`}>{value}</dd>
+            </div>
+          ))}
+        </dl>
       </Panel>
 
       <Panel title="واژه‌های هر کتاب" hint="کارت‌هایی که از هر کتاب ساختی، هفته به هفته، و چندتایشان آموخته شده.">

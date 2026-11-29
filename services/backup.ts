@@ -9,9 +9,10 @@
 // Restoring adds; it never deletes or overwrites. A row that is here and not
 // deleted stays as it is. A row that is missing or deleted here comes back
 // under a new id (references to it follow): a deleted row stays deleted
-// wherever it is synced, so the old id could not come back.
+// wherever it is synced, so the old id could not come back. Settings and
+// the profile come back only where this device has none of its own.
 
-import type { PodcastEpisode, Chapter, ChapterText, Deck, Flashcard, KnownWord, Occurrence, PracticeAnswer, SavedStudyLesson, SavedThemeExercise, Source, SpeechAttempt, StudyLog, TextNote } from '../types';
+import type { PodcastEpisode, Chapter, ChapterText, Deck, Flashcard, KnownWord, Occurrence, PracticeAnswer, SavedStudyLesson, SavedThemeExercise, Settings, Source, SpeechAttempt, StudyLog, TextNote, UserProfile } from '../types';
 import { SYNC_TABLES, type SyncTable } from './syncClient';
 import { studyLogKey } from './syncState';
 
@@ -34,6 +35,8 @@ export interface BackupData {
   podcastEpisodes?: PodcastEpisode[];
   studyHistory: StudyLog[];
   chapterTexts: ChapterText[];
+  settings?: Partial<Settings>; // without the keys (settingsSync toSyncedSettings)
+  profile?: UserProfile | null;
 }
 
 export interface Backup {
@@ -69,6 +72,8 @@ export const makeBackup = (local: BackupData, version: string, now: Date = new D
       podcastEpisodes: alive(local.podcastEpisodes || []),
       studyHistory: local.studyHistory.map(({ id: _deviceId, ...log }) => log),
       chapterTexts: local.chapterTexts.map(({ uploaded: _u, ...t }) => t),
+      ...(local.settings ? { settings: local.settings } : {}),
+      ...(local.profile ? { profile: local.profile } : {}),
     },
   };
 };
@@ -99,6 +104,8 @@ export const readBackup = (text: string): Backup => {
       podcastEpisodes: rows(d.podcastEpisodes),
       studyHistory: list(d.studyHistory).filter(l => typeof l.cardId === 'string' && typeof l.date === 'string'),
       chapterTexts: rows(d.chapterTexts).filter(t => Array.isArray(t.chunks)),
+      ...(d.settings && typeof d.settings === 'object' && !Array.isArray(d.settings) ? { settings: d.settings } : {}),
+      ...(d.profile && typeof d.profile === 'object' && !Array.isArray(d.profile) ? { profile: d.profile } : {}),
     },
   };
 };
@@ -107,8 +114,24 @@ export interface RestorePlan {
   rows: Record<SyncTable, Row[]>;
   studyHistory: StudyLog[];
   chapterTexts: ChapterText[];
-  counts: Record<SyncTable, number> & { studyHistory: number };
+  settings?: Partial<Settings>; // the settings this device has no value for
+  profile?: Partial<UserProfile>; // the profile's fields left empty here
+  counts: Record<SyncTable, number> & { studyHistory: number; settings: number };
 }
+
+// Settings and profile fields of the file that this device has no value
+// for; keys never come from a file (none are written to it).
+const SECRET = new Set(['customApiKey', 'aiKeys', 'dictKeys', 'keysChanged', 'updatedAt', 'fieldsAt', '_rev', 'id', 'profileLastUpdated']);
+const missingFields = <T extends Record<string, any>>(file: T | null | undefined, here: Record<string, any> | null | undefined): Partial<T> | undefined => {
+  if (!file) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(file)) {
+    if (SECRET.has(key) || value === undefined || value === null || value === '') continue;
+    const mine = here?.[key];
+    if (mine === undefined || mine === null || mine === '') out[key] = value;
+  }
+  return Object.keys(out).length ? (out as Partial<T>) : undefined;
+};
 
 // Whether this device lacks the chapter's latest text (never downloaded, or
 // edited more recently on another device).
@@ -214,9 +237,15 @@ export const planRestore = (backup: Backup, local: BackupData, newId: () => stri
     chapterTexts.push({ ...text, id, sourceId: to('sources', text.sourceId)!, uploaded: false });
   }
 
+  // Settings saved on this device count as its own, all of them: a device
+  // that never changed one has none saved and takes the file's.
+  const settings = missingFields(backup.data.settings, local.settings);
+  const profile = missingFields(backup.data.profile || undefined, local.profile || undefined);
+
   const counts = Object.fromEntries(SYNC_TABLES.map(t => [t, rows[t].length])) as RestorePlan['counts'];
   counts.studyHistory = studyHistory.length;
-  return { rows, studyHistory, chapterTexts, counts };
+  counts.settings = (settings ? 1 : 0) + (profile ? 1 : 0);
+  return { rows, studyHistory, chapterTexts, counts, ...(settings ? { settings } : {}), ...(profile ? { profile } : {}) };
 };
 
 // --- A quiet reminder ---
