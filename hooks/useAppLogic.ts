@@ -1250,7 +1250,11 @@ export const useAppLogic = () => {
       goOn(chapter);
       return;
     }
+    // The short review of the section's cards is offered in the library;
+    // going on to the next section is not stopped for it (opening a section
+    // cleared it at once anyway).
     const offerReview = (placed: Occurrence[]) => {
+      if (then === 'next' && index + 1 < chapter.chunkCount) return;
       const live = new Set(placed.filter(o => !o.isDeleted && o.chapterId === chapterId && o.chunk === index).map(o => o.cardId));
       setSectionReview(live.size ? { sourceId: chapter.sourceId, chapterId, chunk: index, cardIds: Array.from(live) } : null);
     };
@@ -1359,12 +1363,23 @@ export const useAppLogic = () => {
       places.push(newOccurrence(card, chapter, chunk, item.sourceSentence, now));
     }
     const have = new Set(((await db.occurrences.bulkGet(places.map(p => p.id))) as (Occurrence | undefined)[]).filter(Boolean).map(o => o!.id));
+    const fresh = places.filter(p => !have.has(p.id));
     await (db as any).transaction('rw', [db.flashcards, db.occurrences], async () => {
       if (newCards.length) await db.flashcards.bulkAdd(newCards);
-      const fresh = places.filter(p => !have.has(p.id));
       if (fresh.length) await db.occurrences.bulkPut(fresh);
     });
-    await fetchData();
+    // Only what changed goes into the screen's state: reading every table
+    // again after each «+ کارت» made the tap slow on a phone with a big
+    // library.
+    if (newCards.length) setFlashcards(prev => [...prev, ...newCards]);
+    if (fresh.length) {
+      const ids = new Set(fresh.map(o => o.id));
+      setOccurrences(prev => [...prev.filter(o => !ids.has(o.id)), ...fresh]);
+    }
+    const savedSource = source;
+    const savedDeck = deck;
+    setSources(prev => prev.map(s => (s.id === savedSource.id ? savedSource : s)));
+    setDecks(prev => (prev.some(d => d.id === savedDeck.id) ? prev : [...prev, savedDeck]));
     // Meanings from the reader are short; the rest comes in the background.
     if (newCards.some(lacksExtras)) {
       cancelExtrasRef.current = false;

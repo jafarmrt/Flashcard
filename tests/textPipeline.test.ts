@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findSentence, splitIntoChunks, wordCount } from '../services/textChunker';
+import { findSentence, splitIntoChunks, splitSentences, wordCount } from '../services/textChunker';
 import { existingTermsInText, markExisting, mergeExtracted, normalizeTerm } from '../services/vocabMerge';
 import { candidatePhrasalVerbs, candidateWords, pickHardWords } from '../services/freeCandidates';
 import { extractFromLongText } from '../services/extractionPipeline';
@@ -32,6 +32,26 @@ test('splitIntoChunks cuts a sentence longer than the limit and keeps paragraph 
   assert.deepEqual(chunks.map(wordCount), [300, 300, 50]);
   assert.deepEqual(splitIntoChunks('First one.\n\nSecond one.', 300), ['First one.\n\nSecond one.']);
   assert.deepEqual(splitIntoChunks('   ', 300), []);
+});
+
+test('a sentence does not end after a title or inside dialogue', () => {
+  assert.deepEqual(splitSentences('Mr. Smith went to Washington. Dr. Brown stayed home.'), ['Mr. Smith went to Washington.', 'Dr. Brown stayed home.']);
+  assert.deepEqual(splitSentences('"Why?" he asked. "Because," she said.'), ['"Why?" he asked.', '"Because," she said.']);
+  assert.deepEqual(splitSentences('“Where are you going?” asked Tom. J. K. Rowling smiled.'), ['“Where are you going?” asked Tom.', 'J. K. Rowling smiled.']);
+  assert.deepEqual(splitSentences('He asked, "Are you coming?" I nodded.'), ['He asked, "Are you coming?"', 'I nodded.']);
+  assert.deepEqual(splitSentences('Wait... what? No.'), ['Wait... what?', 'No.']);
+});
+
+test('a well-filled section ends at a paragraph\'s end, not in the middle of the next one', () => {
+  const para = (n: number, w: string) => Array.from({ length: n / 10 }, () => `${w.toUpperCase()} ${Array(8).fill(w).join(' ')} end.`).join(' ');
+  const text = [para(200, 'a'), para(150, 'b'), para(100, 'c')].join('\n\n');
+  const chunks = splitIntoChunks(text, 300);
+  assert.equal(chunks.length, 2);
+  assert.equal(wordCount(chunks[0]), 200, 'the second paragraph does not fit: it starts the next section');
+  assert.ok(chunks[1].startsWith('B'));
+  // A section not yet well filled still takes the start of a long paragraph.
+  const small = splitIntoChunks([para(100, 'a'), para(400, 'b')].join('\n\n'), 300);
+  assert.equal(wordCount(small[0]), 300);
 });
 
 test('findSentence finds inflected words and separated phrasal verbs', () => {

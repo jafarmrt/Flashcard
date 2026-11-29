@@ -5,6 +5,8 @@
 import { isFormOf, termPattern, tokensOf } from './lemma.js';
 
 export const DEFAULT_CHUNK_WORDS = 300;
+// How full a section must be before it ends early at a paragraph's end.
+const PARAGRAPH_END_SHARE = 0.6;
 
 const countWords = (text: string): number => (text.match(/\S+/g) || []).length;
 
@@ -14,17 +16,37 @@ const splitSentencesFallback = (paragraph: string): string[] =>
     .map(s => s.trim())
     .filter(Boolean);
 
+// A title before a name never ends a sentence ("Mr. Smith"), nor a single
+// initial ("J. K. Rowling") or "e.g."; "etc." and "No." can, so they are
+// left to the splitter.
+const NO_END = /(?:^|[\s"'“‘(])(?:Mr|Mrs|Ms|Mx|Dr|St|Prof|Sr|Jr|Mt|Capt|Col|Gen|Lt|Sgt|Rev|Gov|Sen|Hon|Fr|vs|e\.g|i\.e|cf|[A-Z])\.$/;
+// A question or a cry in dialogue goes on when the next part starts in
+// lower case: "Why?" he asked.
+const DIALOGUE_END = /(?:[?!…]|\.\.\.)["'”’)\]]*$/;
+const GOES_ON = /^["'“‘(]?\p{Ll}/u;
+
+const joinBroken = (parts: string[]): string[] => {
+  const out: string[] = [];
+  for (const part of parts) {
+    const prev = out[out.length - 1];
+    if (prev !== undefined && (NO_END.test(prev) || (DIALOGUE_END.test(prev) && GOES_ON.test(part)))) out[out.length - 1] = `${prev} ${part}`;
+    else out.push(part);
+  }
+  return out;
+};
+
 // Splits one paragraph into sentences. Uses Intl.Segmenter where available
-// (modern browsers, Node 16+), which handles abbreviations better than a regex.
+// (modern browsers, Node 16+), then joins what it cut wrongly: the ICU rules
+// end a sentence after "Mr." and inside dialogue ("Why?" | he asked).
 export const splitSentences = (paragraph: string): string[] => {
   const Segmenter = (Intl as any).Segmenter;
   if (typeof Segmenter === 'function') {
     const segmenter = new Segmenter('en', { granularity: 'sentence' });
-    return Array.from(segmenter.segment(paragraph) as Iterable<{ segment: string }>)
+    return joinBroken(Array.from(segmenter.segment(paragraph) as Iterable<{ segment: string }>)
       .map(s => s.segment.trim())
-      .filter(Boolean);
+      .filter(Boolean));
   }
-  return splitSentencesFallback(paragraph);
+  return joinBroken(splitSentencesFallback(paragraph));
 };
 
 // A single sentence longer than the limit is cut into word slices.
@@ -60,6 +82,10 @@ export const splitIntoChunks = (text: string, maxWords: number = DEFAULT_CHUNK_W
   };
 
   for (const paragraph of paragraphs) {
+    // A paragraph that will not fit starts the next section when this one
+    // is already well filled: a section ends at a paragraph's end rather
+    // than in the middle of one, where the reader loses the thread.
+    if (currentWords >= limit * PARAGRAPH_END_SHARE && currentWords + countWords(paragraph) > limit) flush();
     let paragraphStarted = false;
     for (const sentence of splitSentences(paragraph)) {
       for (const piece of sliceLongSentence(sentence, limit)) {

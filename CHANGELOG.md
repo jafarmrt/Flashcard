@@ -9,6 +9,16 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.31.0] - 2026-11-29 - Reading Without Wrong Turns
+- **«ادامه» goes on where you are:** After finishing a section, «ادامه» now opens the next unfinished section after it, in the same chapter and then in the chapters after; only then one you skipped before it. It used to send you back to the first unfinished chapter, a preface you never meant to read.
+- **Your card only for the same word:** A word in a book is no longer taken for another word's card because it looks like one of its forms: «ground» is not «grind», «evening» is not «even», «seed» is not «see», «news» is not «new». The card's part of speech decides which endings count. This also holds for the colour under carded words, the meaning written above them, and saving a word (a «ground» card is made, not added to «grind»).
+- **When the guess is wrong:** A word shown with your card through another form («harbors» with «harbor») has «این واژه نیست؟ معنی از دیکشنری» under it. A word that may be a form of a card but is often a word of its own («ground», «left», «bit») opens the dictionary and offers «شاید شکلی از … باشد: کارت خودت».
+- **Sentences:** A sentence no longer ends after «Mr.», «Dr.» or «St.», nor in dialogue such as “Why?” he asked. New books are cut into sections that end at a paragraph's end when the section is already well filled, instead of in the middle of the next paragraph.
+- **A saved translation does not hide the word:** Tapping a word inside a kept translation shows the word's meaning again, with «ترجمهٔ ذخیره‌شده» in its sheet; it used to open the translation, and the meaning was one more tap away. Your own comments still open first.
+- **Hard words before reading are only shown:** The words shown before a section («پیش‌خوانی») are no longer ticked for cards, so leaving the section asks nothing; «+ کارت» in a word's sheet makes its card.
+- **Driving starts from the newer spot:** When you read a book on the phone after the last drive, driving mode starts where you read, not where you last listened; the same section keeps the exact sentence where listening stopped.
+- **Faster «+ کارت»:** Making a card while reading no longer reads every table of the app again.
+
 ## [7.30.0] - 2026-11-29 - Learning That Counts Right
 - **A miss outside a review no longer erases a word:** A wrong choice in a quiz (in practice, in a lesson or in a thematic bundle) or a word not caught in listening used to count as «دوباره» in the review, again for every miss, so a word learned weeks ago could drop to a few days. Now it only brings the card back tomorrow (unless it is due sooner) and keeps what you had learned; the review then decides.
 - **A carded word looked up while reading:** When you tap a word in a book that already has your card, the card comes back in tomorrow's review: looking it up was a sign it was not there yet.

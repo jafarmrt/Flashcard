@@ -80,9 +80,11 @@ export const bookAudioOverview = (
 };
 
 // Resolves where audiobook listening starts for a given source:
-//   1. `source.audioPosition` (exact chapter, section, and piece where listening stopped);
-//   2. `source.position` (where visual reading last stopped);
-//   3. the first unfinished section in chapter order (or chapter 1, section 1).
+//   1. where listening or reading stopped, whichever is newer: the exact
+//      piece of `source.audioPosition`, or the section of `source.position`
+//      (a book read on the phone after the last drive goes on from the
+//      reading; the listening spot is kept when both are the same section);
+//   2. the first unfinished section in chapter order (or chapter 1, section 1).
 export const resolveDriveStartPosition = (
   source: Pick<Source, 'id' | 'position' | 'audioPosition'>,
   chapters: readonly Chapter[],
@@ -90,33 +92,30 @@ export const resolveDriveStartPosition = (
   const list = orderedBookChapters(source.id, chapters);
   if (list.length === 0) return null;
 
-  if (source.audioPosition) {
-    const found = list.find(c => c.id === source.audioPosition!.chapterId);
-    if (
-      found &&
-      source.audioPosition.chunk >= 0 &&
-      source.audioPosition.chunk < Math.max(1, found.chunkCount)
-    ) {
-      return {
-        chapter: found,
-        chunk: source.audioPosition.chunk,
-        pieceIndex: Math.max(0, Math.floor(source.audioPosition.pieceIndex || 0)),
-        sourceOfSpot: 'audio',
-      };
-    }
+  const valid = (spot: { chapterId: string; chunk: number } | undefined) => {
+    const found = spot && list.find(c => c.id === spot.chapterId);
+    return found && spot!.chunk >= 0 && spot!.chunk < Math.max(1, found.chunkCount) ? found : undefined;
+  };
+  const audioAt = valid(source.audioPosition);
+  const audio: DriveStartPosition | null = audioAt ? {
+    chapter: audioAt,
+    chunk: source.audioPosition!.chunk,
+    pieceIndex: Math.max(0, Math.floor(source.audioPosition!.pieceIndex || 0)),
+    sourceOfSpot: 'audio',
+  } : null;
+  const readingAt = valid(source.position);
+  const reading: DriveStartPosition | null = readingAt
+    ? { chapter: readingAt, chunk: source.position!.chunk, pieceIndex: 0, sourceOfSpot: 'reading' }
+    : null;
+  if (audio && reading) {
+    const sameSection = audio.chapter.id === reading.chapter.id && audio.chunk === reading.chunk;
+    const readAt = source.position!.at ? Date.parse(source.position!.at) : NaN;
+    const heardAt = Date.parse(source.audioPosition!.updatedAt);
+    // Without a time on the reading spot (older rows), listening wins as before.
+    return !sameSection && readAt > heardAt ? reading : audio;
   }
-
-  if (source.position) {
-    const found = list.find(c => c.id === source.position!.chapterId);
-    if (found && source.position.chunk >= 0 && source.position.chunk < Math.max(1, found.chunkCount)) {
-      return {
-        chapter: found,
-        chunk: source.position.chunk,
-        pieceIndex: 0,
-        sourceOfSpot: 'reading',
-      };
-    }
-  }
+  if (audio) return audio;
+  if (reading) return reading;
 
   for (const ch of list) {
     const count = Math.max(1, ch.chunkCount);

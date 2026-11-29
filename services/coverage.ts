@@ -12,7 +12,7 @@
 import type { CefrLevel, Flashcard, KnownWord } from '../types';
 import { STOPWORDS } from './freeCandidates.js';
 import { isKnownTerm, knownTermSet } from './knownWords.js';
-import { lemmaCandidates, tokensOf } from './lemma.js';
+import { sureForms, tokensOf } from './lemma.js';
 import { masteryStage } from './masteryService.js';
 import { CEFR, learnerStep, levelOfFrequency } from './wordLevel.js';
 
@@ -179,7 +179,7 @@ export const knownByTerms = (cards: Flashcard[], list: Set<string>): ((word: str
     if (front && !/\s/.test(front)) grown.add(front);
   }
   return (word: string) => {
-    if (grown.size && lemmaCandidates(word).some(form => grown.has(form))) return 'card';
+    if (grown.size && sureForms(word).some(form => grown.has(form))) return 'card';
     if (list.size && isKnownTerm(word, list)) return 'list';
     return null;
   };

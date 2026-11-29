@@ -66,6 +66,15 @@ test('sections are finished in order; the place to continue follows the saved po
   const placed: Source = { ...source, position: { chapterId: b.id, chunk: 0 } };
   assert.equal(continuePoint(placed, [a, b])!.chapter.id, b.id);
 
+  // Started in the second chapter and finished its first section: go on
+  // there, not back to the first chapter left half read.
+  const b1 = markChunkDone(b, 0, NOW).chapter;
+  assert.deepEqual(continuePoint(placed, [a, b1]), { chapter: b1, chunk: 1 });
+  // That chapter done: back to the one before it, still unfinished.
+  let bDone = b1;
+  for (let i = 1; i < b.chunkCount; i++) bDone = markChunkDone(bDone, i, NOW).chapter;
+  assert.deepEqual(continuePoint({ ...placed, position: { chapterId: b.id, chunk: b.chunkCount - 1 } }, [a, bDone]), { chapter: a, chunk: 1 });
+
   for (let i = 1; i < a.chunkCount; i++) a = markChunkDone(a, i, NOW).chapter;
   assert.deepEqual(continuePoint(source, [a, b]), { chapter: b, chunk: 0 });
   for (let i = 0; i < b.chunkCount; i++) b = markChunkDone(b, i, NOW).chapter;

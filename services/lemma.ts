@@ -106,9 +106,101 @@ export function lemmaCandidates(word: string): string[] {
   return out;
 }
 
-// True when `token` (as written in a text) can be a form of `base`.
+// --- Finding the user's card for a word met in a text ---
+//
+// lemmaCandidates guesses freely: a dictionary tried with each guess in turn
+// still finds the word itself first. A card is matched with one guess and
+// shown, highlighted or added to at once, so a wrong guess is seen: the
+// "grind" card on every "ground", "even" on "evening", "see" on "seed". The
+// guesses below say what the base form must be for the guess to hold (a
+// verb for "-ed" and "-ing", a noun or a verb for "-s", an adjective for
+// "-ly"), checked against the card's part of speech when it has one, and
+// which are not sure.
+
+export type FormRole = 'verb' | 'noun' | 'noun-or-verb' | 'adj' | 'any';
+export interface BaseGuess { form: string; role: FormRole; sure: boolean }
+
+// Words that look inflected and are words of their own.
+const NOT_INFLECTED = new Set([
+  'evening', 'morning', 'during', 'thing', 'nothing', 'something', 'anything', 'everything', 'string', 'spring',
+  'ceiling', 'darling', 'pudding', 'herring', 'shilling', 'sterling', 'lightning', 'awning', 'duckling',
+  'seed', 'need', 'feed', 'speed', 'bleed', 'breed', 'reed', 'weed', 'deed', 'greed', 'indeed', 'steed', 'heed', 'shed',
+  'hundred', 'sacred', 'naked', 'wicked', 'kindred', 'rugged', 'crooked', 'ragged', 'jagged', 'beloved', 'wretched',
+  'news', 'means', 'series', 'species', 'always', 'perhaps', 'towards', 'afterwards', 'lens', 'physics',
+  'early', 'only', 'family', 'apply', 'reply', 'supply', 'belly', 'bully', 'jelly', 'rely', 'holy', 'ugly', 'lovely', 'friendly',
+]);
+
+// Irregular forms that are as often a word of their own: "the ground",
+// "a wound", "turn left", "a bit".
+// ("saw", "felt", "thought" are left out: in a story they are mostly verbs.)
+const OWN_WORD_FORMS = new Set([
+  'ground', 'wound', 'bound', 'left', 'bit', 'rose', 'stole', 'bore', 'shot', 'lives', 'leaves',
+]);
+
+// Verbs whose past is not "-ed": "seed" is not a past of "see".
+const IRREGULAR_BASES = new Set(Object.values(IRREGULAR_FORMS));
+
+// The base forms a single word may be a form of, most likely first, with
+// what each must be. The word itself is not listed.
+export function baseGuesses(word: string): BaseGuess[] {
+  const w = word.toLowerCase().replace(/’/g, "'").trim();
+  const out: BaseGuess[] = [];
+  const push = (form: string, role: FormRole, sure = true) => {
+    if (form !== w && !out.some(g => g.form === form)) out.push({ form, role, sure });
+  };
+  const add = (form: string, role: FormRole) => { if (form.length >= 3) push(form, role); };
+  if (!w || w.includes(' ')) return out;
+  const own = OWN_WORD_FORMS.has(w);
+  if (IRREGULAR_FORMS[w]) push(IRREGULAR_FORMS[w], 'verb', !own); // went -> go
+  if (IRREGULAR_PLURALS[w]) push(IRREGULAR_PLURALS[w], 'noun', !own); // children -> child
+  if (w.endsWith("'s")) add(w.slice(0, -2), 'any');
+  if (w.length < 4 || NOT_INFLECTED.has(w)) return out;
+  // The "e" forms come before the bare stem, as in lemmaCandidates.
+  if (w.endsWith('ies')) add(w.slice(0, -3) + 'y', 'noun-or-verb');
+  if (w.endsWith('s') && !w.endsWith('ss')) add(w.slice(0, -1), 'noun-or-verb');
+  if (w.endsWith('es')) add(w.slice(0, -2), 'noun-or-verb');
+  if (w.endsWith('ied')) add(w.slice(0, -3) + 'y', 'verb');
+  if (w.endsWith('ed')) for (const base of [w.slice(0, -1), w.slice(0, -2)]) if (!IRREGULAR_BASES.has(base)) add(base, 'verb');
+  if (w.endsWith('ing')) { add(w.slice(0, -3) + 'e', 'verb'); add(w.slice(0, -3), 'verb'); }
+  if (/(ed|ing)$/.test(w)) {
+    const stem = w.replace(/(ed|ing)$/, '');
+    if (/([b-df-hj-np-tv-z])\1$/.test(stem)) add(stem.slice(0, -1), 'verb'); // stopped -> stop
+  }
+  if (w.endsWith('ily')) add(w.slice(0, -3) + 'y', 'adj'); // happily -> happy
+  if (w.endsWith('ly')) add(w.slice(0, -2), 'adj');
+  return out;
+}
+
+// The word and the base forms it surely is a form of, for lists without a
+// part of speech (words marked as known, the reader's picked words).
+// A phrase by its first word ("carried out" -> "carry out").
+export const sureForms = (word: string): string[] => {
+  const w = word.toLowerCase().replace(/’/g, "'").trim();
+  const [head, ...rest] = w.split(/\s+/);
+  const tail = rest.length ? ` ${rest.join(' ')}` : '';
+  return [w, ...baseGuesses(head).filter(g => g.sure).map(g => g.form + tail)];
+};
+
+// Whether a card's part of speech allows a guess. A card without one, or
+// with one the app does not know ("idiom"), lets it stand.
+export const fitsPartOfSpeech = (role: FormRole, partOfSpeech?: string): boolean => {
+  if (role === 'any' || !partOfSpeech) return true;
+  const p = partOfSpeech.toLowerCase();
+  const verb = /\b(verb|v|vt|vi)\b/.test(p) || p.includes('فعل');
+  const noun = /\b(noun|n)\b/.test(p) || p.includes('اسم');
+  const adj = /\badj/.test(p) || p.includes('صفت');
+  const other = /\b(adv|adverb|pron|pronoun|prep|preposition|conj|conjunction|det|determiner|article|interj|interjection|num|numeral)\b/.test(p)
+    || ['قید', 'ضمیر', 'حرف'].some(x => p.includes(x));
+  if (!verb && !noun && !adj && !other) return true;
+  if (role === 'verb') return verb;
+  if (role === 'noun') return noun;
+  if (role === 'noun-or-verb') return noun || verb;
+  return adj;
+};
+
+// True when `token` (as written in a text) surely is a form of `base`.
 export const isFormOf = (token: string, base: string): boolean => {
   const t = token.toLowerCase().replace(/’/g, "'");
   const b = base.toLowerCase();
-  return t === b || lemmaCandidates(t).includes(b);
+  return t === b || sureForms(t).includes(b);
 };

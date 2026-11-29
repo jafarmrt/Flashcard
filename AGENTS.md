@@ -190,6 +190,29 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.31.0 (phase B, reading): library `continuePoint` goes on after the
+  saved position, then wraps; one card lookup for every place a word
+  meets its card: services/cardLookup `matchCard` (`exact`, `sure`) /
+  `cardForTerm` (sure only), over services/lemma `baseGuesses` (each
+  guess with the part of speech it needs, `fitsPartOfSpeech`;
+  `NOT_INFLECTED`, `OWN_WORD_FORMS`, no regular "-ed" for irregular
+  verbs) and `sureForms` (known words, coverage, `isFormOf`, the reader's
+  list). library `findCard` and `cardsInText` use it too. lemmaCandidates
+  is left for dictionary lookups only (tolerant: the word itself is tried
+  first). Reader items: `viaForm` (card found through a form: «این واژه
+  نیست؟» → `lookUp(.., dictionary=true)`), `maybeCardId` (an unsure
+  guess: dictionary first, card offered). textChunker `splitSentences`
+  joins ICU's wrong cuts (`joinBroken`: titles, initials, "Why?" he
+  asked); `splitIntoChunks` ends a section at a paragraph's end past 60 %
+  (`PARAGRAPH_END_SHARE`); stored chunks of old books are not re-cut.
+  Taps in a kept translation go to the word (comments still open first);
+  pre-read words unticked (`extract(.., pick=false)`); the section review
+  offer is not made when going on to the next section; drivingMode
+  `resolveDriveStartPosition` takes the newer of `position.at` and
+  `audioPosition.updatedAt`; `handleSaveReaderCards` updates state without
+  fetchData; ReaderEntry lost the dead 'end'. e2e/reading.spec.ts covers
+  the card forms.
+
 - 7.30.0 (phase A of the review of 2026-11-29, learning correctness):
   quiz/listening/theme misses and carded-word lookups use `bringBack`
   instead of an AGAIN rating (`handleRateCardInLesson` deleted);
@@ -374,7 +397,7 @@ The user asked for a full check of reading, learning, how the parts connect
 and what is recorded, and approved four phases in order:
 
 - A (7.30.0, done): learning correctness (see "What is done").
-- B (7.31.0): reading. `continuePoint` = next unfinished section after the
+- B (7.31.0, done): reading. `continuePoint` = next unfinished section after the
   position, then wrap; the card shortcut for a lemma only on regular
   inflections (ground→grind, evening→even, seed→see were wrong) with a
   link to the dictionary, one card lookup shared by library/cardLookup/
