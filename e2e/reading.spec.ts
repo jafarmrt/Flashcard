@@ -86,3 +86,40 @@ test('a word finds its card only through a sure form; a wrong guess is one tap f
   await expect(sheet.getByText(/از کارت خودت/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('a note is written on a word, opens first on that word, and is deleted with nothing of it kept', async ({ page }) => {
+  const errors = watchErrors(page);
+  await register(page);
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('E2E notes');
+  await page.getByPlaceholder('Paste an English text here…').fill(TEXT);
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await page.getByRole('button', { name: 'شروع بخش ۱' }).tap();
+
+  await page.getByRole('button', { name: 'beacon', exact: true }).tap();
+  await page.getByRole('region', { name: 'جزئیات واژه' }).getByRole('button', { name: '✎ یادداشت' }).tap();
+  const editor = page.getByRole('region', { name: 'یادداشت' });
+  await editor.getByRole('textbox').fill('a light for ships');
+  await editor.getByRole('button', { name: 'ذخیره' }).tap();
+  await expect.poll(() => countRows(page, 'notes')).toBe(1);
+
+  await page.getByRole('button', { name: 'beacon', exact: true }).tap();
+  const viewer = page.getByRole('region', { name: 'یادداشت‌های این واژه' });
+  await expect(viewer.getByText('a light for ships')).toBeVisible();
+  await viewer.getByRole('button', { name: 'معنی این واژه' }).tap();
+  await expect(page.getByRole('region', { name: 'جزئیات واژه' }).getByText('بندر')).toBeVisible();
+
+  await page.getByRole('button', { name: 'beacon', exact: true }).tap();
+  await viewer.getByRole('button', { name: 'ویرایش' }).tap();
+  await expect(editor.getByRole('textbox')).toHaveValue('a light for ships');
+  page.once('dialog', d => d.accept());
+  await editor.getByRole('button', { name: 'حذف' }).tap();
+  await expect.poll(() => page.evaluate(() => new Promise<any>(resolve => {
+    const open = indexedDB.open('LinguaCardsDB');
+    open.onsuccess = () => {
+      const req = open.result.transaction('notes').objectStore('notes').getAll();
+      req.onsuccess = () => resolve(req.result.map((n: any) => [n.isDeleted, n.text, n.quote]));
+    };
+  }))).toEqual([[true, '', '']]);
+  expect(errors).toEqual([]);
+});
