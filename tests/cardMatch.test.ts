@@ -5,6 +5,8 @@ import { cardIndex, cardsInText, findCard } from '../services/library';
 import { baseGuesses, fitsPartOfSpeech, isFormOf, sureForms } from '../services/lemma';
 import { knownMatch } from '../services/knownWords';
 import type { Flashcard } from '../types';
+import { itemMarks, masteryMarks } from '../services/readerMarks';
+import { readerSection } from '../services/readerText';
 
 const card = (front: string, partOfSpeech?: string): Flashcard => ({
   id: front, deckId: 'd', front, back: '؟', ...(partOfSpeech ? { partOfSpeech } : {}),
@@ -61,4 +63,21 @@ test('parts of speech as cards write them', () => {
   for (const pos of [undefined, '', 'idiom', 'expression']) assert.ok(fitsPartOfSpeech('verb', pos), String(pos));
   assert.ok(!fitsPartOfSpeech('noun', 'pronoun'), 'pronoun is not noun');
   assert.ok(baseGuesses('happily').some(g => g.form === 'happy' && g.role === 'adj'));
+});
+
+test('the reader marks each word with its card\'s mastery and its list item by the same rule', () => {
+  const section = readerSection('He fell to the ground and took it into account. She decided.');
+  const word = (t: string) => section.words.find(w => w.text === t)!.i;
+  const cards = [card('grind', 'verb'), card('fall', 'verb'), card('take into account', 'idiom'), card('decide', 'verb')];
+  const marks = masteryMarks(section, cards, indexCards(cards), new Set(['decide']));
+  assert.equal(marks[word('fell')], 'new');
+  assert.equal(marks[word('ground')], undefined, 'not the grind card');
+  assert.equal(marks[word('took')], 'new');
+  assert.equal(marks[word('account')], 'new', 'every word of the phrase');
+  assert.equal(marks[word('decided')], undefined, 'on the "I know it" list');
+
+  const items = [{ uid: 'u1', key: 'fall', front: 'fall', forms: [] }, { uid: 'u2', key: 'grind', front: 'grind', forms: [] }];
+  const at = itemMarks(section, items);
+  assert.equal(at[word('fell')], 'u1');
+  assert.equal(at[word('ground')], undefined);
 });

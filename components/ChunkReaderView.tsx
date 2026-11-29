@@ -5,7 +5,7 @@ import { newNote, noteQuote, notesAtWords, notesOfSection, savedTranslation } fr
 import { ProxyError } from '../services/apiService';
 import { aiOrigin, aiRequestOptions } from '../services/aiSettings';
 import { extractFromLongText, ExtractionSource, isPermanentAiError } from '../services/extractionPipeline';
-import { sureForms, tokensOf } from '../services/lemma';
+import { tokensOf } from '../services/lemma';
 import { enrichmentToCard, freeEnrich, FreeEnrichment } from '../services/freeExtractionService';
 import { cardsInText, isChunkOpen } from '../services/library';
 import { isKnownTerm, knownMatch } from '../services/knownWords';
@@ -13,6 +13,7 @@ import { masteryStage, STAGE_NAMES } from '../services/masteryService';
 import { cardForTerm, indexCards, matchCard } from '../services/cardLookup';
 import { ActiveClock, minutesFor, totalOf, wordsPerMinute } from '../services/readingTime';
 import { glossesFor } from '../services/gloss';
+import { itemMarks, masteryMarks, type Mastery } from '../services/readerMarks';
 import { daysAway, RECAP_AFTER_DAYS } from '../services/recap';
 import { dayString as dayKey } from '../services/calendar';
 import { RecapPanel } from './reader/Recap';
@@ -32,6 +33,7 @@ import { fa, Icon } from './common/ui';
 import { Range, ReaderText } from './reader/ReaderText';
 import { SelectionBar, SelectionTask, sheetClass } from './reader/SelectionBar';
 import { TextEditor } from './reader/TextEditor';
+import { NoteEditor, NoteViewer, type NoteDraft } from './reader/NoteSheets';
 
 interface ChunkReaderViewProps {
   source: Source;
@@ -107,11 +109,6 @@ const cardOf = ({ uid: _u, key: _k, forms: _f, ranges: _r, at: _a, loading: _l, 
 
 // How well the user knows a word that has a card: new (seed, sprout),
 // learning (sapling, tree) or learned (rooted).
-type Mastery = 'new' | 'learning' | 'learned';
-const masteryOf = (card: Flashcard): Mastery => {
-  const stage = masteryStage(card);
-  return stage <= 1 ? 'new' : stage <= 3 ? 'learning' : 'learned';
-};
 const MASTERY: Record<Mastery, { label: string; underline: string; dot: string }> = {
   new: { label: 'تازه', underline: 'underline decoration-sky-500 decoration-2 underline-offset-4', dot: 'bg-sky-500' },
   learning: { label: 'در حال یادگیری', underline: 'underline decoration-violet-500 decoration-2 underline-offset-4', dot: 'bg-violet-500' },
@@ -155,7 +152,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   const [busy, setBusy] = useState<SelectionTask | null>(null);
   const [sentenceResult, setSentenceResult] = useState<{ range: Range; translation?: string; by?: string; structures?: { uid: string; name: string }[] } | null>(null);
   // Notes: the one being written, and the word whose notes are open.
-  const [noteDraft, setNoteDraft] = useState<{ range: Range; kind: TextNote['kind']; text: string; by?: string; note?: TextNote } | null>(null);
+  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [notesOpenAt, setNotesOpenAt] = useState<number | null>(null);
   const [source, setSource] = useState<ExtractionSource>(settings.extractionSource || 'ai');
   const [loading, setLoading] = useState(false);
@@ -227,20 +224,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
 
   // Each word's colour by how well its card is known. Words on the "I know
   // it" list stay plain.
-  const masteryAt = useMemo(() => {
-    const at: (Mastery | undefined)[] = new Array(section.words.length);
-    for (const { card } of cardsInText<Flashcard>(chunk, cards)) {
-      const key = normalizeTerm(card.front);
-      if (key.includes(' ')) for (const [a, b] of phraseRanges(section, key)) for (let i = a; i <= b; i++) at[i] ??= masteryOf(card);
-    }
-    for (const w of section.words) {
-      if (isKnownTerm(w.text, knownSet)) { at[w.i] = undefined; continue; }
-      if (at[w.i]) continue;
-      const card = cardForTerm(cardIndex, w.text);
-      if (card) at[w.i] = masteryOf(card);
-    }
-    return at;
-  }, [chunk, cards, cardIndex, section, knownSet]);
+  const masteryAt = useMemo(() => masteryMarks(section, cards, cardIndex, knownSet), [section, cards, cardIndex, knownSet]);
   const masteryShown = useMemo(() => new Set(masteryAt.filter(Boolean)) as Set<Mastery>, [masteryAt]);
 
   // The structures the app's grammar rules find: per word, the rules it is
@@ -265,24 +249,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
 
   // Each word's item in the list, if any: a phrase where it occurs, a single
   // word in any of its forms.
-  const itemAt = useMemo(() => {
-    const at: (string | undefined)[] = new Array(section.words.length);
-    const singles = new Map<string, string>();
-    for (const it of items) {
-      if (it.kind === 'grammar') continue;
-      const ranges = [...(it.ranges || []), ...(it.key.includes(' ') ? phraseRanges(section, it.front) : [])];
-      for (const [a, b] of ranges) for (let i = a; i <= b; i++) at[i] = it.uid;
-      if (!it.key.includes(' ')) {
-        singles.set(it.key, it.uid);
-        for (const form of it.forms) singles.set(normalizeTerm(form), it.uid);
-      }
-    }
-    for (const w of section.words) {
-      if (at[w.i] !== undefined) continue;
-      at[w.i] = sureForms(w.text).map(f => singles.get(normalizeTerm(f))).find(Boolean);
-    }
-    return at;
-  }, [items, section]);
+  const itemAt = useMemo(() => itemMarks(section, items), [items, section]);
 
   const resolve = (uid: string | null) => {
     let id = uid;
@@ -984,60 +951,28 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     );
   };
 
-  // A note being written or changed.
+  // A note being written or changed, and the notes on a tapped word
+  // (components/reader/NoteSheets).
   const noteEditor = (floating: boolean) => noteDraft && (
-    <section aria-label="یادداشت" className={`${sheetClass(floating)} gap-3`}>
-      <div className="flex items-start gap-2">
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-ink dark:text-white">{noteDraft.kind === 'translation' ? 'ترجمهٔ این بخش از متن' : noteDraft.note ? 'ویرایش یادداشت' : 'یادداشت روی این بخش از متن'}</p>
-          <p dir="ltr" lang="en" className="font-read text-[15px] text-ink-muted dark:text-slate-400 line-clamp-3 text-left">{noteQuote(section, noteDraft.range)}</p>
-        </div>
-        <button type="button" onClick={() => setNoteDraft(null)} aria-label="بستن" className="w-9 h-9 -m-1.5 shrink-0 rounded-xl flex items-center justify-center text-ink-muted hover:bg-slate-100 dark:hover:bg-slate-700"><Icon.Close size={18} /></button>
-      </div>
-      <textarea dir="auto" value={noteDraft.text} autoFocus rows={4} onChange={e => setNoteDraft(d => d && { ...d, text: e.target.value })}
-        placeholder="هر چه می‌خواهی بنویس: معنی، نکته، سؤال، ارتباط با جای دیگر کتاب…"
-        className="w-full rounded-2xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-ink dark:text-slate-100 focus:outline-none focus:border-brand-500" />
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => keepNote(noteDraft)} disabled={!noteDraft.text.trim()} className="min-h-[44px] px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold disabled:opacity-50">ذخیره</button>
-        <button type="button" onClick={() => setNoteDraft(null)} className="min-h-[44px] px-4 rounded-xl text-sm border border-slate-200 dark:border-slate-600">لغو</button>
-        <span className="flex-1" />
-        {noteDraft.note && <button type="button" onClick={() => removeNote(noteDraft.note!)} className="min-h-[44px] px-3 rounded-xl text-sm text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/30">حذف</button>}
-      </div>
-    </section>
+    <NoteEditor draft={noteDraft} quote={noteQuote(section, noteDraft.range)} floating={floating}
+      onText={text => setNoteDraft(d => d && { ...d, text })}
+      onSave={() => keepNote(noteDraft)}
+      onCancel={() => setNoteDraft(null)}
+      onRemove={noteDraft.note ? () => removeNote(noteDraft.note!) : undefined} />
   );
-
-  // The notes on a tapped word.
   const noteViewer = (floating: boolean) => {
     if (notesOpenAt === null) return null;
     const here = notesAt[notesOpenAt] || [];
     if (here.length === 0) return null;
     const at = notesOpenAt;
     return (
-      <section aria-label="یادداشت‌های این واژه" className={`${sheetClass(floating)} gap-3`}>
-        <div className="flex items-center gap-2">
-          <p className="flex-1 font-bold text-ink dark:text-white">{here.length > 1 ? `${fa(here.length)} یادداشت روی این واژه` : here[0].kind === 'translation' ? 'ترجمهٔ ذخیره‌شده' : 'یادداشت تو'}</p>
-          <button type="button" onClick={() => setNotesOpenAt(null)} aria-label="بستن" className="w-9 h-9 -m-1.5 shrink-0 rounded-xl flex items-center justify-center text-ink-muted hover:bg-slate-100 dark:hover:bg-slate-700"><Icon.Close size={18} /></button>
-        </div>
-        {here.map(n => {
-          const range = placedNotes.find(p => p.note.id === n.id)?.range;
-          return (
-            <div key={n.id} className={`rounded-2xl px-3 py-2.5 flex flex-col gap-1.5 ${n.kind === 'translation' ? 'bg-sky-50 dark:bg-sky-900/30' : 'bg-lime-50 dark:bg-lime-900/30'}`}>
-              <p dir="ltr" lang="en" className="font-read text-sm text-ink-muted dark:text-slate-400 line-clamp-2 text-left">{n.quote}</p>
-              <p dir="auto" className="text-ink dark:text-slate-100 whitespace-pre-line">{n.text}</p>
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <span className="text-ink-muted dark:text-slate-400">{n.kind === 'translation' ? `ترجمه${n.by ? ` (${ltr(n.by)})` : ''}` : 'یادداشت'} · {new Date(n.updatedAt).toLocaleDateString('fa-IR')}</span>
-                <span className="flex-1" />
-                {range && <button type="button" onClick={() => { setNotesOpenAt(null); setNoteDraft({ range, kind: n.kind, text: n.text, note: n, ...(n.by ? { by: n.by } : {}) }); }} className="text-brand-700 dark:text-brand-300 hover:underline">ویرایش</button>}
-                <button type="button" onClick={() => removeNote(n)} className="text-red-700 dark:text-red-300 hover:underline">حذف</button>
-              </div>
-            </div>
-          );
-        })}
-        <div className="flex flex-wrap gap-1.5">
-          <button type="button" onClick={() => { setNotesOpenAt(null); lookUp(at, at); }} className="min-h-[40px] px-3 rounded-xl text-sm font-bold bg-brand-500 hover:bg-brand-600 text-white">معنی این واژه</button>
-          <button type="button" onClick={() => pick({ from: at, to: at })} className="min-h-[40px] px-3 rounded-xl text-sm bg-slate-100 dark:bg-slate-700">انتخاب برای عبارت یا جمله</button>
-        </div>
-      </section>
+      <NoteViewer notes={here} floating={floating}
+        rangeOf={id => placedNotes.find(p => p.note.id === id)?.range}
+        onClose={() => setNotesOpenAt(null)}
+        onEdit={(n, range) => { setNotesOpenAt(null); setNoteDraft({ range, kind: n.kind, text: n.text, note: n, ...(n.by ? { by: n.by } : {}) }); }}
+        onRemove={n => removeNote(n)}
+        onMeaning={() => { setNotesOpenAt(null); lookUp(at, at); }}
+        onPick={() => pick({ from: at, to: at })} />
     );
   };
 

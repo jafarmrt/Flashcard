@@ -9,6 +9,11 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.33.0] - 2026-11-29 - A Shorter Today
+- **«امروز» in two screens:** On a phone «امروز» was more than three screens long; it is now about two. The book comes first, then the review with one button («شروع مرور»); flip, cloze, the four-choice quiz, choosing cards and the size of each round are under «روش‌های دیگر». The lesson card is three short buttons (۳۰، ۴۵، ۶۰ دقیقه) instead of three large boxes; what each holds shows when you hold the pointer on it.
+- **No review twice:** «برنامهٔ امروز» no longer lists the review that has its own card right below; it shows only what has no card of its own (pronunciation practice).
+- **Inside:** The reader's note sheets and the marks under words moved into their own parts of the code, with their own checks, so changes to the reader are safer.
+
 ## [7.32.0] - 2026-11-29 - Your Data, Kept Right
 - **Settings merge between devices:** Each setting now keeps the time it was changed, and two devices that changed different settings both keep their change. Before, the device that changed any setting last replaced all of them, so a word marked «نشان» while driving could be lost to a theme changed on the laptop.
 - **Type size per device:** The reader's type size is no longer copied between devices: the phone and the laptop each keep their own.

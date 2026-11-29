@@ -191,7 +191,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextId]);
-  const restOfPlan = reading?.next ? plan.filter(step => step.id !== 'read') : plan;
+  // The reading and the review have their own cards below; the plan lists
+  // only what has none (it listed the review twice).
+  const restOfPlan = plan.filter(step => !(step.id === 'read' && reading?.next) && !(step.id === 'review' && totalWords > 0));
+  const [moreWays, setMoreWays] = useState(false);
 
   // Space starts the review from anywhere on this screen (not while typing).
   useEffect(() => {
@@ -296,45 +299,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
             <p className="text-sm text-ink-muted dark:text-slate-300 leading-relaxed">هنوز کارتی نداری. هنگام خواندن روی هر واژه‌ای که نمی‌دانی بزن و «+ کارت» را بزن؛ مرورش از همین‌جا شروع می‌شود.</p>
           </section>
         ) : (
-        <section className="md:col-span-2 bg-brand-500 text-white rounded-3xl p-5 md:p-7 flex flex-col gap-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex-1 min-w-[15rem]">
-              <h2 className="text-xl md:text-2xl font-extrabold">
-                {dueCount > 0 ? 'مرور هدفمند کارت‌ها' : 'مرور واژه‌ها'}
-              </h2>
-              <p className="mt-1 text-sm md:text-base text-white/90 leading-relaxed">
-                {dueCount > 0
-                  ? `${fa(dueCount)} واژه در این نوبت${newDueCount > 0 ? ` (${fa(newDueCount)} تازه)` : ''}${
-                      remainingDueCount > 0
-                        ? ` · از مجموع ${fa(totalDueCount)} کارت موعددار امروز (${fa(remainingDueCount)} واژه برای نوبت بعدی می‌ماند)`
-                        : ''
-                    }.${heldBack > 0 ? ` ${fa(heldBack)} کارت تازه هم طبق سقف روزانه برای فردا کنار گذاشته شد.` : ''}`
-                  : heldBack > 0
-                    ? `نوبت‌های امروز تمام شد. ${fa(heldBack)} کارت تازه برای روزهای بعد مانده؛ اگر وقت داری چندتایش را شروع کن.`
-                    : 'کارت موعدداری نمانده. می‌توانی جلسهٔ آموزشی زمان‌بندی‌شده بسازی یا یک بخش کتاب بخوانی.'}
-              </p>
-            </div>
-            {onChangeReviewBatchSize && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs text-white/80">اندازهٔ هر نوبت مرور</span>
-                <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-black/15">
-                  {REVIEW_BATCH_OPTIONS.map(size => (
-                    <button
-                      key={size}
-                      type="button"
-                      onClick={() => onChangeReviewBatchSize(size)}
-                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
-                        reviewBatchSize === size
-                          ? 'bg-white text-ink shadow-sm'
-                          : 'text-white/85 hover:bg-white/15'
-                      }`}
-                    >
-                      {fa(size)} واژه
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+        <section aria-label="مرور واژه‌ها" className="md:col-span-2 bg-brand-500 text-white rounded-3xl p-5 md:p-7 flex flex-col gap-4">
+          <div>
+            <h2 className="text-xl md:text-2xl font-extrabold">مرور واژه‌ها</h2>
+            <p className="mt-1 text-sm md:text-base text-white/90 leading-relaxed">
+              {dueCount > 0
+                ? `${fa(dueCount)} واژه در این نوبت${newDueCount > 0 ? ` (${fa(newDueCount)} تازه)` : ''}.${remainingDueCount > 0 ? ` ${fa(remainingDueCount)} واژهٔ دیگر برای نوبت بعد.` : ''}${heldBack > 0 ? ` ${fa(heldBack)} کارت تازه برای فردا ماند.` : ''}`
+                : heldBack > 0
+                  ? `نوبت‌های امروز تمام شد. ${fa(heldBack)} کارت تازه برای روزهای بعد مانده.`
+                  : 'کارت موعدداری نمانده.'}
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {dueCount > 0 ? (
@@ -358,64 +332,66 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenSetup}
-                disabled={totalWords === 0}
-                className="inline-flex items-center min-h-[52px] px-6 rounded-2xl bg-white text-ink font-extrabold text-lg hover:bg-brand-50 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center min-h-[52px] px-6 rounded-2xl bg-white text-ink font-extrabold text-lg hover:bg-brand-50 whitespace-nowrap"
               >
                 مرور با انتخاب تعداد
               </button>
             )}
+            {/* The other ways to review were nine buttons on the card; one
+                main action is enough until the reader asks for more. */}
             <button
               type="button"
-              onClick={() => onStartReview('flip')}
-              disabled={dueCount === 0}
-              title="فقط برگرداندن کارت‌ها"
-              className="min-h-[52px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold disabled:opacity-40 whitespace-nowrap"
+              onClick={() => setMoreWays(v => !v)}
+              aria-expanded={moreWays}
+              className="min-h-[52px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold whitespace-nowrap"
             >
-              برگرداندن
-            </button>
-            <button
-              type="button"
-              onClick={() => onStartReview('cloze')}
-              disabled={dueCount === 0}
-              title="واژه در جملهٔ کتاب جا افتاده؛ بنویسش"
-              className="min-h-[52px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold disabled:opacity-40 whitespace-nowrap"
-            >
-              جای خالی
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('PRACTICE')}
-              disabled={totalWords === 0}
-              className="min-h-[52px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold disabled:opacity-40 whitespace-nowrap"
-            >
-              آزمون چهارگزینه‌ای
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSetup}
-              disabled={totalWords === 0}
-              className="min-h-[52px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold disabled:opacity-40 whitespace-nowrap"
-            >
-              تنظیم تعداد و دسته
+              {moreWays ? 'بستن' : 'روش‌های دیگر'}
             </button>
           </div>
+          {moreWays && (
+            <div className="flex flex-col gap-3 border-t border-white/20 pt-3">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => onStartReview('flip')} disabled={dueCount === 0} title="فقط برگرداندن کارت‌ها"
+                  className="min-h-[48px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold disabled:opacity-40 whitespace-nowrap">برگرداندن</button>
+                <button type="button" onClick={() => onStartReview('cloze')} disabled={dueCount === 0} title="واژه در جملهٔ کتاب جا افتاده؛ بنویسش"
+                  className="min-h-[48px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold disabled:opacity-40 whitespace-nowrap">جای خالی</button>
+                <button type="button" onClick={() => onNavigate('PRACTICE')}
+                  className="min-h-[48px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold whitespace-nowrap">آزمون چهارگزینه‌ای</button>
+                <button type="button" onClick={onOpenSetup}
+                  className="min-h-[48px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold whitespace-nowrap">تنظیم تعداد و دسته</button>
+              </div>
+              {onChangeReviewBatchSize && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-white/80">اندازهٔ هر نوبت</span>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-black/15">
+                    {REVIEW_BATCH_OPTIONS.map(size => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => onChangeReviewBatchSize(size)}
+                        aria-pressed={reviewBatchSize === size}
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
+                          reviewBatchSize === size ? 'bg-white text-ink shadow-sm' : 'text-white/85 hover:bg-white/15'
+                        }`}
+                      >
+                        {fa(size)} واژه
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </section>
         )}
 
         {totalWords > 0 && onOpenLesson && (
           <section
             aria-label="جلسهٔ آموزشی زمان‌بندی‌شده"
-            className="md:col-span-2 bg-white dark:bg-slate-800 rounded-3xl p-5 md:p-6 border border-stone-200/80 dark:border-slate-700/80 flex flex-col gap-4"
+            className="md:col-span-2 bg-white dark:bg-slate-800 rounded-3xl p-5 md:p-6 border border-stone-200/80 dark:border-slate-700/80 flex flex-col gap-3"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <div>
-                <h2 className="text-lg md:text-xl font-extrabold text-ink dark:text-white">
-                  جلسهٔ آموزشی روزانه (مرور + آزمون + تثبیت)
-                </h2>
-                <p className="text-sm text-ink-muted dark:text-slate-400 mt-1">
-                  بر اساس واژه‌های ثبت‌شدهٔ خودت یک جلسهٔ ۳۰، ۴۵ یا ۶۰ دقیقه‌ای بساز؛ در تاریخ امروز ثبت می‌شود و هر زمان قابل مرور دوباره است.
-                </p>
-              </div>
+              <h2 className="text-lg font-extrabold text-ink dark:text-white">جلسهٔ آموزشی</h2>
               {allRecordedLessonsCount > 0 && (
                 <button
                   type="button"
@@ -427,7 +403,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
               )}
             </div>
 
-            {openLessonToday && (
+            {openLessonToday ? (
               <div className="rounded-2xl bg-brand-50 dark:bg-brand-900/30 border border-brand-200/70 dark:border-brand-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="font-bold text-ink dark:text-white">
@@ -445,39 +421,34 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   ادامهٔ جلسهٔ امروز
                 </button>
               </div>
+            ) : (
+              <>
+                <p className="text-sm text-ink-muted dark:text-slate-400">
+                  {completedLessonsToday.length > 0
+                    ? `✓ امروز ${fa(completedLessonsToday.length)} جلسه تمام کردی. یکی دیگر؟`
+                    : 'مرور، آزمون و تثبیت واژه‌های خودت در یک جلسهٔ زمان‌دار.'}
+                </p>
+                {/* Three short buttons; what each holds is in its title. They
+                    were three large boxes with every stage spelled out. */}
+                <div className="grid grid-cols-3 gap-2">
+                  {LESSON_DURATIONS.map(dur => {
+                    const bp = LESSON_BLUEPRINTS[dur];
+                    return (
+                      <button
+                        key={dur}
+                        type="button"
+                        onClick={() => onOpenLesson(dur)}
+                        title={bp.stageSummaryFa}
+                        className="min-h-[56px] rounded-2xl px-2 bg-stone-50 hover:bg-brand-50/70 dark:bg-slate-900/60 dark:hover:bg-slate-700/70 border border-stone-200/80 dark:border-slate-700 hover:border-brand-400 transition-colors flex flex-col items-center justify-center gap-0.5"
+                      >
+                        <span className="text-base font-extrabold text-ink dark:text-white whitespace-nowrap tabular-nums">{fa(dur)} دقیقه</span>
+                        <span className="text-xs text-brand-600 dark:text-brand-300 font-bold whitespace-nowrap tabular-nums">{fa(bp.wordCount)} واژه</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
             )}
-
-            {!openLessonToday && completedLessonsToday.length > 0 && (
-              <p className="text-xs text-emerald-700 dark:text-emerald-300 font-bold tabular-nums">
-                ✓ امروز {fa(completedLessonsToday.length)} جلسهٔ آموزشی تکمیل و ثبت شده است · می‌توانی دوباره مرورش کنی یا جلسهٔ تازه‌ای بسازی.
-              </p>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {LESSON_DURATIONS.map(dur => {
-                const bp = LESSON_BLUEPRINTS[dur];
-                return (
-                  <button
-                    key={dur}
-                    type="button"
-                    onClick={() => onOpenLesson(dur)}
-                    className="text-right rounded-2xl p-4 bg-stone-50 hover:bg-brand-50/70 dark:bg-slate-900/60 dark:hover:bg-slate-700/70 border border-stone-200/80 dark:border-slate-700 hover:border-brand-400 transition-colors flex flex-col gap-1.5 min-h-[88px]"
-                  >
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className="text-base font-extrabold text-ink dark:text-white whitespace-nowrap tabular-nums">
-                        {fa(dur)} دقیقه
-                      </span>
-                      <span className="text-xs text-brand-600 dark:text-brand-300 font-bold whitespace-nowrap tabular-nums">
-                        {fa(bp.wordCount)} واژه
-                      </span>
-                    </span>
-                    <span className="text-xs text-ink-muted dark:text-slate-400 leading-relaxed">
-                      {bp.stageSummaryFa}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
           </section>
         )}
 

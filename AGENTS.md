@@ -195,6 +195,18 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.33.0 (phase D, simplicity): TodayView's review card has one main
+  button and «روش‌های دیگر» (`moreWays`: flip, cloze, quiz, setup, batch
+  size); the lesson card is three short duration buttons; `restOfPlan`
+  drops the review step when the review card shows (2163 → 1526 px at
+  iPhone 13 with a book and due cards). ChunkReaderView: the note sheets
+  are components/reader/NoteSheets.tsx (`NoteEditor`, `NoteViewer`), the
+  word marks services/readerMarks.ts (`masteryMarks`, `itemMarks`,
+  tested). The word sheet stays inside ChunkReaderView: it uses ~25 of
+  its handlers, and JSX props are not type-checked here (no React types),
+  so moving it waits for @types/react. e2e: review.spec checks
+  «روش‌های دیگر», reading.spec a note's write/open/edit/delete.
+
 - 7.32.0 (phase C, data): services/settingsSync `stampChanges` gives
   each setting a time (`Settings.fieldsAt`); `newerSettings` merges field
   by field (whole-object as before when neither side has field times) on
@@ -438,7 +450,7 @@ and what is recorded, and approved four phases in order:
   with their chapter); backup with settings and profile; sign-out clears
   the speech/podcast caches and per-account localStorage; «پیشرفت» counts
   lesson minutes and practice; back buttons go where they came from.
-- D (7.33.0): simplicity. A shorter Today with one main action; split
+- D (7.33.0, done): simplicity. A shorter Today with one main action; split
   ChunkReaderView (word sheet, notes, items hook).
 
 ## Stabilization plan (review of 2026-11-28)
