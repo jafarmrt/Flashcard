@@ -79,6 +79,7 @@ export interface DrivingViewProps {
   onStudyCards: (cards: Flashcard[], title: string) => void;
   onExit: () => void;
   onOpenPodcast?: () => void; // the word podcast (components/podcast/PodcastView)
+  onHeardCards?: (cardIds: string[]) => void; // the cards played in full, saved when the drive stops
 }
 
 type DriveMode = 'book' | 'cards';
@@ -114,6 +115,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
   onStudyCards,
   onExit,
   onOpenPodcast,
+  onHeardCards,
 }) => {
   const liveSources = useMemo(
     () =>
@@ -389,6 +391,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
     pauseSeconds,
     canSpeakPersian,
     loadChapterText,
+    onHeardCards,
   });
   latestRef.current = {
     settings,
@@ -403,6 +406,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
     pauseSeconds,
     canSpeakPersian,
     loadChapterText,
+    onHeardCards,
   };
 
   // The audio engine (components/driving/useDriveAudio): `runIdRef` cuts
@@ -595,6 +599,17 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
   ]);
 
   // Eyes-Free Audio Flashcard Loop Effect — depends strictly on cardIndex & play state
+  // Cards heard in full (word, sentence and meaning): kept as "heard" so a
+  // review later today knows the answer was just heard, saved once when the
+  // drive stops rather than one sync per card.
+  const heardRef = useRef(new Set<string>());
+  const flushHeard = useCallback(() => {
+    if (heardRef.current.size === 0) return;
+    latestRef.current.onHeardCards?.([...heardRef.current]);
+    heardRef.current = new Set();
+  }, []);
+  useEffect(() => flushHeard, [flushHeard]);
+
   const cardQueueLength = activeCardQueue.length;
   useEffect(() => {
     if (!active || paused || mode !== 'cards') return;
@@ -634,6 +649,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
         await new Promise<void>(r => setTimeout(r, 280));
       }
       if (runIdRef.current !== expectedRun) return;
+      heardRef.current.add(card.id);
       setCardIndex(i => (i + 1) % Math.max(1, latestRef.current.activeCardQueue.length));
     })();
   }, [active, paused, mode, cardIndex, cardQueueLength, playUtterance, runIdRef]);
@@ -879,6 +895,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
     setCacheRefreshTick(t => t + 1);
     haltAudio();
     revokeUrls();
+    flushHeard();
     setChapterDrawerOpen(false);
     setActive(false);
     setPaused(false);

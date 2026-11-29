@@ -11,6 +11,8 @@
 import type { CardPlace } from './library';
 import type { Flashcard, PracticeAnswer } from '../types';
 import { pickLessonCards } from './studyLesson';
+import { heardOn } from './practiceLog';
+import { dayString } from './calendar';
 import { parseJsonFromAiResponse } from './geminiService';
 
 import type { PodcastEpisode, PodcastMinutes, PodcastScenario, PodcastSegment, PodcastSpeaker, PodcastWord } from '../types';
@@ -32,12 +34,22 @@ const wordsFor = (minutes: PodcastMinutes) => (minutes === 20 ? 14 : 10);
 // The episode's words: the same choice a timed lesson makes (words missed
 // in quizzes, due reviews most fragile first, a few new ones, then the
 // weakest learned), so the car repeats what is closest to being forgotten.
+// Words heard today (an earlier episode, driving) are left for another day
+// while enough others remain: a second episode repeated the first's words.
 export const pickPodcastWords = (
   cards: Flashcard[],
   practice: PracticeAnswer[],
   minutes: PodcastMinutes,
   now: Date = new Date(),
-): Flashcard[] => pickLessonCards(cards, practice, wordsFor(minutes), 4, now);
+): Flashcard[] => {
+  const count = wordsFor(minutes);
+  const heard = heardOn(practice, dayString(now));
+  const fresh = pickLessonCards(cards.filter(c => !heard.has(c.id)), practice, count, 4, now);
+  if (fresh.length >= count || heard.size === 0) return fresh;
+  const taken = new Set(fresh.map(c => c.id));
+  const again = pickLessonCards(cards.filter(c => heard.has(c.id) && !taken.has(c.id)), practice, count - fresh.length, 4, now);
+  return [...fresh, ...again];
+};
 
 interface PartPlan { title: string; share: number; brief: string }
 

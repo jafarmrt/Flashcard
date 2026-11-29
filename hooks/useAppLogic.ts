@@ -23,7 +23,8 @@ import {
 } from '../services/syncRunner';
 import { deviceSyncDeps, readLocalRows, SYNC_DB_TABLES } from '../services/localSync';
 import { MAX_EPISODES, olderThanKept, removedEpisode } from '../services/podcastStore';
-import { answerCard, isDue, isNewCard } from '../services/srsService';
+import { heardAnswers } from '../services/practiceLog';
+import { answerCard, bringBack, isDue, isNewCard } from '../services/srsService';
 import { applyIncomingSettings, toSyncedSettings } from '../services/settingsSync';
 import { applyServerKeys, localKeyEntries, markKeyChanges, withoutKeys } from '../services/keySync';
 import { convertToCSV, downloadCSV, parseCollocations, parseCSV, parseKind, splitList } from '../services/csvService';
@@ -1390,22 +1391,34 @@ export const useAppLogic = () => {
     }
   };
 
-  // A wrong answer in the quiz: the card was not remembered, as "Again" in
-  // a review (a right answer leaves the schedule alone: choosing among four
-  // is easier than recalling).
+  // Words played to the learner (podcast, driving): one "heard" practice row
+  // a card a day (services/practiceLog heardAnswers).
+  const handleHeardCards = async (cardIds: string[]) => {
+    try {
+      await handleSavePractice(heardAnswers(cardIds, await db.practice.toArray()));
+    } catch (error) {
+      console.warn('Saving the heard words failed:', error);
+    }
+  };
+
+  // A slip outside a review: a wrong choice in a quiz or a drill, a word not
+  // caught in listening, a carded word looked up again while reading. The
+  // card comes back tomorrow with its memory as it was (srsService
+  // `bringBack`); the slip itself is kept as a practice answer by the caller,
+  // not as a review log. It was "Again" with a study log, again on every
+  // retry: one wrong click cost a learned card most of its stability.
   const handleQuizMiss = async (cardId: string) => {
     try {
-      const next = await db.transaction('rw', db.flashcards, db.studyHistory, async () => {
+      const next = await db.transaction('rw', db.flashcards, async () => {
         const card = await db.flashcards.get(cardId);
         if (!card || card.isDeleted) return null;
-        const updated = { ...answerCard(card, 'AGAIN'), updatedAt: new Date().toISOString() };
+        const back = bringBack(card);
+        if (back === card) return null;
+        const updated = { ...back, updatedAt: new Date().toISOString() };
         await db.flashcards.put(updated);
-        await db.studyHistory.add({ uid: crypto.randomUUID(), cardId, date: dayString(new Date()), rating: 'AGAIN' });
         return updated;
       });
-      if (!next) return;
-      setFlashcards(prev => prev.map(c => (c.id === next.id ? next : c)));
-      setStudyLogs(await db.studyHistory.toArray());
+      if (next) setFlashcards(prev => prev.map(c => (c.id === next.id ? next : c)));
     } catch (error) {
       console.warn('Saving a quiz answer failed:', error);
     }
@@ -1582,42 +1595,6 @@ export const useAppLogic = () => {
     if (!stored || stored.isDeleted || stored.position === position) return;
     const nowIso = new Date().toISOString();
     await savePodcastRows([{ ...stored, position, playedAt: nowIso, updatedAt: nowIso }]);
-  };
-
-  // Records a card review rating inside a timed Study Lesson, updating its
-  // real FSRS schedule and appending to `studyHistory` just like `StudyView`.
-  const handleRateCardInLesson = async (
-    cardId: string,
-    rating: PerformanceRating,
-  ): Promise<Flashcard | null> => {
-    try {
-      const next = await db.transaction('rw', db.flashcards, db.studyHistory, async () => {
-        const stored = await db.flashcards.get(cardId);
-        if (!stored || stored.isDeleted) return null;
-        const answered = answerCard(stored, rating);
-        const updated: Flashcard =
-          answered === stored
-            ? stored
-            : { ...answered, updatedAt: new Date().toISOString() };
-        if (updated !== stored) {
-          await db.flashcards.put(updated);
-        }
-        await db.studyHistory.add({
-          uid: crypto.randomUUID(),
-          cardId,
-          date: dayString(new Date()),
-          rating,
-        });
-        return updated;
-      });
-      if (!next) return null;
-      setFlashcards(prev => prev.map(c => (c.id === next.id ? next : c)));
-      setStudyLogs(await db.studyHistory.toArray());
-      return next;
-    } catch (error) {
-      console.warn('Saving lesson card rating failed:', error);
-      return null;
-    }
   };
 
   const handleOpenLessonDuration = (duration: LessonDuration) => {
@@ -2178,8 +2155,8 @@ export const useAppLogic = () => {
       handleFillExtras, handleStopFillExtras, handleSaveCardContent, handleApplyImprovements,
       handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
       themeExercises, handleSaveThemeExercise, handleDeleteThemeExercise,
-      studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson, handleRateCardInLesson,
-      podcastEpisodes, handleSavePodcastEpisode, handleDeletePodcastEpisode, handleSavePodcastPosition,
+      studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson,
+      podcastEpisodes, handleSavePodcastEpisode, handleDeletePodcastEpisode, handleSavePodcastPosition, handleHeardCards,
       pendingLessonDuration, clearPendingLessonDuration: () => setPendingLessonDuration(null), handleOpenLessonDuration,
       handleCreateTheme, handleRenameTheme, handleDeleteTheme, handleUpdateThemeMembers, handleApplyBatchThemes,
   };

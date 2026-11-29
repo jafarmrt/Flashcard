@@ -9,6 +9,14 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.30.0] - 2026-11-29 - Learning That Counts Right
+- **A miss outside a review no longer erases a word:** A wrong choice in a quiz (in practice, in a lesson or in a thematic bundle) or a word not caught in listening used to count as «دوباره» in the review, again for every miss, so a word learned weeks ago could drop to a few days. Now it only brings the card back tomorrow (unless it is due sooner) and keeps what you had learned; the review then decides.
+- **A carded word looked up while reading:** When you tap a word in a book that already has your card, the card comes back in tomorrow's review: looking it up was a sign it was not there yet.
+- **Answering a card before its day:** «سخت»، «خوب» and «آسان» on a card that is not due yet keep its schedule (before, «سخت» pushed it later); «دوباره» still counts. The buttons now show the days left before it comes back.
+- **Telegram follows the app:** A card already reviewed in the app today is no longer pushed further by an answer in Telegram; the day is your own day (Tehran), not London's, so a card due tomorrow is not asked this morning; and new words in Telegram count against the app's daily limit of new cards.
+- **Where each answer came from:** Each review answer now records whether it was given in a review, a lesson or Telegram, and its time.
+- **Heard words:** The podcast and driving mode now note the words you heard, and the next podcast picks other words first.
+
 ## [7.29.0] - 2026-11-29 - Read It, Seek It, Everywhere
 - **The script on screen:** «متن» shows an episode's whole script, section by section; while listening, the line being heard is marked and kept in view, and a tap on any line plays from there.
 - **Listening, not only driving:** «گوش دادن» opens a player for anywhere but the wheel: a bar to go to any moment, ten seconds back, ten or thirty seconds on, and the speed (۰٫۷۵ to ۱٫۵). «رانندگی» keeps the dark screen with three big buttons. Headphones and the car's buttons can go back and forward ten seconds.

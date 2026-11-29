@@ -91,7 +91,7 @@ const App: React.FC = () => {
         settings, userProfile, autoFixReport,
         // Handlers
         setView, showToast, handleAddCard, handleEditCard, handleDeleteCards, handleSaveCard,
-        handleSaveProfile, handleBulkSaveCards, handleSessionEnd, handleExportCSV, handleImportCSV, handleExportBackup, handleRestoreBackup, handleQuizMiss, practice, handleSavePractice, podcastEpisodes, handleSavePodcastEpisode, handleDeletePodcastEpisode, handleSavePodcastPosition,
+        handleSaveProfile, handleBulkSaveCards, handleSessionEnd, handleExportCSV, handleImportCSV, handleExportBackup, handleRestoreBackup, handleQuizMiss, practice, handleSavePractice, podcastEpisodes, handleSavePodcastEpisode, handleDeletePodcastEpisode, handleSavePodcastPosition, handleHeardCards,
         handleResetApp, handleDeleteAllCards, handleStudyDeck, handleStartStudySession, setIsStudySetupModalOpen,
         handleNavigate, handleRenameDeck, handleDeleteDeck, handleLogin, handleRegister, handleLogout,
         updateSettings, studyCards,
@@ -109,7 +109,7 @@ const App: React.FC = () => {
         handleFillExtras, handleStopFillExtras, extrasProgress, handleSaveCardContent, handleApplyImprovements,
         handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
         themeExercises, handleSaveThemeExercise, handleDeleteThemeExercise,
-        studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson, handleRateCardInLesson,
+        studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson,
         pendingLessonDuration, clearPendingLessonDuration, handleOpenLessonDuration,
         handleCreateTheme, handleRenameTheme, handleDeleteTheme, handleUpdateThemeMembers, handleApplyBatchThemes,
     } = useAppLogic();
@@ -229,7 +229,6 @@ const App: React.FC = () => {
                     onConsumeInitialDuration={clearPendingLessonDuration}
                     onSaveLesson={handleSaveStudyLesson}
                     onDeleteLesson={handleDeleteStudyLesson}
-                    onRateCard={handleRateCardInLesson}
                     onPracticeAnswer={(cardId, right, chose) => {
                         void handleSavePractice([newPracticeAnswer({ cardId, kind: 'quiz', right, ...(chose ? { chose } : {}) })]);
                     }}
@@ -301,6 +300,7 @@ const App: React.FC = () => {
                     onEditChunk={(i, text) => handleEditChunk(activeChapter.id, i, text)}
                     notes={notes.filter(n => n.chapterId === activeChapter.id)}
                     onSaveNote={handleSaveNote}
+                    onCardLookedUp={id => { void handleQuizMiss(id); }}
                     onBack={() => handleOpenChapter(activeChapter.id)}
                     onOpenChunk={i => handleOpenChunk(activeChapter, i)}
                     onReviewChapter={() => handleStartSourceReview(activeSource.id, bookChapters.length > 1 ? activeChapter.id : undefined)}
@@ -331,6 +331,7 @@ const App: React.FC = () => {
                     onOpenBookChunk={handleOpenBookChunkById}
                     onStudyCards={list => handleStartCustomStudy(list)}
                     onOpenPodcast={() => handleNavigate('PODCAST')}
+                    onHeardCards={ids => { void handleHeardCards(ids); }}
                     onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'DRIVING' ? previousViewRef.current : 'TODAY')}
                 />;
             case 'PODCAST':
@@ -345,6 +346,7 @@ const App: React.FC = () => {
                     onSaveEpisode={handleSavePodcastEpisode}
                     onDeleteEpisode={handleDeletePodcastEpisode}
                     onSavePosition={handleSavePodcastPosition}
+                    onHeardCards={ids => { void handleHeardCards(ids); }}
                     onFlagCard={id => updateSettings({ driveFlaggedCardIds: Array.from(new Set([...(settings.driveFlaggedCardIds || []), id])) })}
                     onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'PODCAST' ? previousViewRef.current : 'TODAY')}
                 />;
