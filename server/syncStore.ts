@@ -274,3 +274,26 @@ export const changesSince = (store: StoreData, since: number, echo: Echo | null,
   const more = items.length > page.length;
   return { changes, rev: more ? page[page.length - 1].rev : store.rev, more };
 };
+
+// What the account's record is made of: each table's (and the study log's,
+// profile's, ...) share of its bytes, with its rows and deleted rows
+// (tombstones). The usage page shows it, so a change of how the record is
+// stored can go by what actually takes the room.
+export interface RecordPart { name: string; bytes: number; rows: number; deleted: number }
+export const recordBreakdown = (data: Record<string, unknown> | null | undefined): RecordPart[] => {
+  if (!data || typeof data !== 'object') return [];
+  const encoder = new TextEncoder();
+  const parts: RecordPart[] = [];
+  for (const [name, value] of Object.entries(data)) {
+    const json = JSON.stringify(value);
+    if (json === undefined) continue;
+    const list = Array.isArray(value) ? value as Row[] : null;
+    parts.push({
+      name,
+      bytes: encoder.encode(json).length,
+      rows: list ? list.length : 0,
+      deleted: list ? list.filter(r => r && (r as Row).isDeleted).length : 0,
+    });
+  }
+  return parts.sort((a, b) => b.bytes - a.bytes);
+};

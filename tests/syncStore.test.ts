@@ -322,7 +322,9 @@ test('the usage page reads the sizes kept on the server, from a file or in one R
   try {
     const kv = await call({ action: 'storage-usage' }, 'jafar');
     assert.equal(kv.status, 200);
-    assert.deepEqual(kv.body, { backend: 'redis', recordBytes: 100, chapters: 2, chapterBytes: 500, translationEmail: false });
+    const { parts, ...sizes } = kv.body;
+    assert.deepEqual(sizes, { backend: 'redis', recordBytes: 100, chapters: 2, chapterBytes: 500, translationEmail: false });
+    assert.deepEqual(parts, [{ name: 'chapters', bytes: 68, rows: 4, deleted: 1 }], "the record's parts come from the same read");
     assert.deepEqual(requests, ['https://kv.example', 'https://kv.example/pipeline']);
   } finally {
     globalThis.fetch = realFetch;
@@ -437,4 +439,18 @@ test('a locked account still lets a browser that signed in before sign in with t
   assert.equal((await loginAs('mina', 'long-enough-password', '10.4.0.1')).status, 429, 'a new browser is held by the lock');
   assert.equal((await loginAs('mina', 'long-enough-password', '10.4.0.2', device)).status, 200, "the owner's browser signs in");
   assert.equal((await loginAs('mina', 'wrong-password-x', '10.4.0.3', device)).status, 401, 'the mark is not a password');
+});
+
+test('the usage page learns what the account record is made of, largest first, with deleted rows', async () => {
+  const { recordBreakdown } = await import('../server/syncStore');
+  const store = fresh();
+  applyChanges(store, { cards: [card('a'), card('b', { isDeleted: true })] });
+  applyChanges(store, { studyHistory: Array.from({ length: 50 }, (_, i) => ({ cardId: 'a', date: `2026-10-${String(i % 28 + 1).padStart(2, '0')}`, rating: 'GOOD', uid: `u${i}` })) } as any);
+  const parts = recordBreakdown(store as any);
+  assert.equal(parts[0].name, 'studyHistory');
+  assert.equal(parts[0].rows, 50);
+  const cards = parts.find(p => p.name === 'cards')!;
+  assert.equal(cards.rows, 2);
+  assert.equal(cards.deleted, 1);
+  assert.ok(parts.every((p, i) => i === 0 || parts[i - 1].bytes >= p.bytes));
 });
