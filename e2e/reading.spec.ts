@@ -1,4 +1,4 @@
-import { countRows, expect, openTab, register, test, watchErrors } from './helpers';
+import { countRows, expect, openTab, register, seedDueCards, test, watchErrors } from './helpers';
 
 const TEXT = 'The old harbor was quiet at dusk. A small boat drifted past the beacon, and the sailors watched the water shiver under the wind.';
 
@@ -37,5 +37,52 @@ test('a pasted text is read, a tapped word becomes a card with its sentence, and
       req.onsuccess = () => resolve(req.result.reduce((n: number, c: any) => n + (c.completed?.length || 0), 0));
     };
   }))).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('a word finds its card only through a sure form; a wrong guess is one tap from the dictionary', async ({ page }) => {
+  const errors = watchErrors(page);
+  // "grind" is a verb here (the shared fake calls every word a noun).
+  await page.route('**/api/proxy', async route => {
+    const body = route.request().postDataJSON() || {};
+    const term = body.word || body.term;
+    if ((body.action === 'free-enrich' || body.action === 'dictionary-lookup') && term === 'grind') {
+      return route.fulfill({ json: {
+        found: true, headword: 'grind', pronunciation: '', partOfSpeech: 'verb',
+        definitions: ['to crush into small pieces'], examples: [], translation: 'آسیاب کردن', collocations: [],
+      } });
+    }
+    return route.fallback();
+  });
+  await register(page);
+  await seedDueCards(page, 1); // a "harbor" card, made on another device
+  const cardsBefore = await countRows(page, 'flashcards');
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('E2E forms');
+  await page.getByPlaceholder('Paste an English text here…').fill('They grind the corn. He fell to the ground. Two harbors and one harbor.');
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await page.getByRole('button', { name: 'شروع بخش ۱' }).tap();
+  const sheet = page.getByRole('region', { name: 'جزئیات واژه' });
+
+  await page.getByRole('button', { name: 'grind', exact: true }).tap();
+  await expect(sheet.getByText('آسیاب کردن')).toBeVisible();
+  await sheet.getByRole('button', { name: '+ کارت' }).tap();
+  await expect.poll(() => countRows(page, 'flashcards')).toBe(cardsBefore + 1);
+
+  // "ground" is not surely "grind": the dictionary answers, the card is offered.
+  await page.getByRole('button', { name: 'ground', exact: true }).tap();
+  await expect(sheet.getByText('بندر')).toBeVisible();
+  await expect(sheet.getByText('از کارت خودت')).toHaveCount(0);
+  await sheet.getByRole('button', { name: /شاید شکلی از/ }).tap();
+  await expect(sheet.getByText('آسیاب کردن')).toBeVisible();
+  await expect(sheet.getByText(/از کارت خودت/)).toBeVisible();
+
+  // "harbors" surely is "harbor": the card shows, with the way back to the dictionary.
+  await page.getByRole('button', { name: 'harbors', exact: true }).tap();
+  await expect(sheet.getByText('معنی 0')).toBeVisible();
+  await expect(sheet.getByText(/از کارت خودت/)).toBeVisible();
+  await sheet.getByRole('button', { name: /این واژه نیست/ }).tap();
+  await expect(sheet.getByRole('button', { name: '+ کارت' })).toBeVisible();
+  await expect(sheet.getByText(/از کارت خودت/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });

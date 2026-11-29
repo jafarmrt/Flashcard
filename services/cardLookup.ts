@@ -5,8 +5,8 @@
 // review, for the words of the card's sentences.
 
 import type { Flashcard } from '../types';
-import { lemmaCandidates } from './lemma';
-import { normalizeTerm } from './vocabMerge';
+import { baseGuesses, fitsPartOfSpeech } from './lemma.js';
+import { normalizeTerm } from './vocabMerge.js';
 
 export type CardIndex = Map<string, Flashcard>;
 
@@ -22,15 +22,30 @@ export const indexCards = (cards: Flashcard[]): CardIndex => {
 };
 
 // The card for a word as written ("decided"), or for one of its base forms
-// ("decide"). A phrase is matched as a whole.
-export const cardForTerm = (index: CardIndex, term: string): Flashcard | undefined => {
+// ("decide") when the card's part of speech allows that ending (services/
+// lemma baseGuesses). `exact`: the word is the card's own; `sure`: the
+// guess can be trusted to show, highlight or add to the card. A phrase is
+// matched as a whole.
+export interface CardMatch { card: Flashcard; exact: boolean; sure: boolean }
+
+export const matchCard = (index: CardIndex, term: string): CardMatch | undefined => {
   const key = normalizeTerm(term);
   if (!key) return undefined;
   const exact = index.get(key);
-  if (exact || key.includes(' ')) return exact;
-  for (const form of lemmaCandidates(key)) {
-    const card = index.get(normalizeTerm(form));
-    if (card) return card;
+  if (exact) return { card: exact, exact: true, sure: true };
+  if (key.includes(' ')) return undefined;
+  let unsure: CardMatch | undefined;
+  for (const guess of baseGuesses(key)) {
+    const card = index.get(normalizeTerm(guess.form));
+    if (!card || !fitsPartOfSpeech(guess.role, card.partOfSpeech)) continue;
+    if (guess.sure) return { card, exact: false, sure: true };
+    unsure ??= { card, exact: false, sure: false };
   }
-  return undefined;
+  return unsure;
+};
+
+// The card a word surely belongs to.
+export const cardForTerm = (index: CardIndex, term: string): Flashcard | undefined => {
+  const match = matchCard(index, term);
+  return match?.sure ? match.card : undefined;
 };

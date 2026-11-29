@@ -5,12 +5,12 @@ import { newNote, noteQuote, notesAtWords, notesOfSection, savedTranslation } fr
 import { ProxyError } from '../services/apiService';
 import { aiOrigin, aiRequestOptions } from '../services/aiSettings';
 import { extractFromLongText, ExtractionSource, isPermanentAiError } from '../services/extractionPipeline';
-import { lemmaCandidates, tokensOf } from '../services/lemma';
+import { sureForms, tokensOf } from '../services/lemma';
 import { enrichmentToCard, freeEnrich, FreeEnrichment } from '../services/freeExtractionService';
 import { cardsInText, isChunkOpen } from '../services/library';
 import { isKnownTerm, knownMatch } from '../services/knownWords';
 import { masteryStage, STAGE_NAMES } from '../services/masteryService';
-import { cardForTerm, indexCards } from '../services/cardLookup';
+import { cardForTerm, indexCards, matchCard } from '../services/cardLookup';
 import { ActiveClock, minutesFor, totalOf, wordsPerMinute } from '../services/readingTime';
 import { glossesFor } from '../services/gloss';
 import { daysAway, RECAP_AFTER_DAYS } from '../services/recap';
@@ -65,9 +65,10 @@ interface ChunkReaderViewProps {
 }
 
 export type CompleteThen = 'library' | 'next' | 'stay';
-// Where a section opens: its first page, its last (paging back from the next
-// section), the page of a word, or where the reader left it on this device.
-export type ReaderEntry = { kind: 'start' | 'end' | 'resume' } | { kind: 'word'; word: number };
+// Where a section opens: at its top (going on from the section before), at
+// a word, or where reading was left (which may show "what happened so far").
+// ('end', for paging back from the next section, went with the book pages.)
+export type ReaderEntry = { kind: 'start' | 'resume' } | { kind: 'word'; word: number };
 
 // Type sizes of the reader's text (Settings.readerFontSize is an index).
 export const READER_FONT_SIZES = [16, 18, 20, 22, 25];
@@ -87,6 +88,8 @@ type Item = ExtractedWordCard & {
   senseLoading?: boolean;
   inContext?: boolean; // the meaning was chosen for this sentence
   tapped?: string; // the words as tapped or picked, to ask the AI about later
+  viaForm?: string; // the card was found from this word through a base form ("decided" -> "decide")
+  maybeCardId?: string; // the word may be a form of this card ("ground" of "grind"): offered, not shown
   // A word with a card: the AI's meaning in this sentence, when asked, to
   // see whether it is the card's meaning or another one.
   here?: { loading?: boolean; sense?: Sense | null };
@@ -100,7 +103,7 @@ const ltr = (text: string) => `\u2068${text}\u2069`;
 let uids = 0;
 const newUid = () => `i${++uids}`;
 const toItem = (card: ExtractedWordCard, extra: Partial<Item> = {}): Item => ({ ...card, uid: newUid(), key: normalizeTerm(card.front), forms: [], ...extra });
-const cardOf = ({ uid: _u, key: _k, forms: _f, ranges: _r, at: _a, loading: _l, senseLoading: _s, inContext: _c, tapped: _t, here: _h, ...card }: Item): ExtractedWordCard => card;
+const cardOf = ({ uid: _u, key: _k, forms: _f, ranges: _r, at: _a, loading: _l, senseLoading: _s, inContext: _c, tapped: _t, here: _h, viaForm: _v, maybeCardId: _m, ...card }: Item): ExtractedWordCard => card;
 
 // How well the user knows a word that has a card: new (seed, sprout),
 // learning (sapling, tree) or learned (rooted).
@@ -205,13 +208,12 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
 
   const existingFronts = useMemo(() => cards.map(c => c.front), [cards]);
   const deckKeys = useMemo(() => new Set(existingFronts.map(normalizeTerm)), [existingFronts]);
-  // Any base form with a card counts: "decided" has a card when "decide" has.
-  const hasCard = (term: string) => {
-    const key = normalizeTerm(term);
-    return deckKeys.has(key) || (!key.includes(' ') && lemmaCandidates(key).some(form => deckKeys.has(normalizeTerm(form))));
-  };
-  const knownSet = useMemo(() => new Set(knownTerms), [knownTerms]);
   const cardIndex = useMemo(() => indexCards(cards), [cards]);
+  // A base form with a card counts when the word surely is a form of it:
+  // "decided" has a card when "decide" has, "ground" not when "grind" has
+  // (services/cardLookup, the same rule everywhere a word meets its card).
+  const hasCard = (term: string) => deckKeys.has(normalizeTerm(term)) || !!cardForTerm(cardIndex, term);
+  const knownSet = useMemo(() => new Set(knownTerms), [knownTerms]);
   // Meanings above words with new cards (services/gloss).
   const glosses = useMemo(() => glossesFor(section.words, cardIndex, settings.readerGloss || 'new', w => isKnownTerm(w, knownSet)),
     [section, cardIndex, settings.readerGloss, knownSet]);
@@ -227,20 +229,18 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   // it" list stay plain.
   const masteryAt = useMemo(() => {
     const at: (Mastery | undefined)[] = new Array(section.words.length);
-    const singles = new Map<string, Mastery>();
     for (const { card } of cardsInText<Flashcard>(chunk, cards)) {
       const key = normalizeTerm(card.front);
-      if (key.includes(' ')) {
-        for (const [a, b] of phraseRanges(section, key)) for (let i = a; i <= b; i++) at[i] ??= masteryOf(card);
-      } else if (!singles.has(key)) singles.set(key, masteryOf(card));
+      if (key.includes(' ')) for (const [a, b] of phraseRanges(section, key)) for (let i = a; i <= b; i++) at[i] ??= masteryOf(card);
     }
     for (const w of section.words) {
       if (isKnownTerm(w.text, knownSet)) { at[w.i] = undefined; continue; }
       if (at[w.i]) continue;
-      at[w.i] = lemmaCandidates(w.text).map(form => singles.get(normalizeTerm(form))).find(Boolean);
+      const card = cardForTerm(cardIndex, w.text);
+      if (card) at[w.i] = masteryOf(card);
     }
     return at;
-  }, [chunk, cards, section, knownSet]);
+  }, [chunk, cards, cardIndex, section, knownSet]);
   const masteryShown = useMemo(() => new Set(masteryAt.filter(Boolean)) as Set<Mastery>, [masteryAt]);
 
   // The structures the app's grammar rules find: per word, the rules it is
@@ -279,7 +279,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     }
     for (const w of section.words) {
       if (at[w.i] !== undefined) continue;
-      at[w.i] = singles.get(normalizeTerm(w.text)) ?? lemmaCandidates(w.text).map(f => singles.get(normalizeTerm(f))).find(Boolean);
+      at[w.i] = sureForms(w.text).map(f => singles.get(normalizeTerm(f))).find(Boolean);
     }
     return at;
   }, [items, section]);
@@ -376,7 +376,8 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   // the AI gave before for this sentence shows at once. A tap used to ask
   // the AI every time, which cost a request for each quick look.
   // A looked-up word is not picked for a card: the reader adds it.
-  const lookUp = async (from: number, to: number) => {
+  // `dictionary`: the reader said the card shown is not this word.
+  const lookUp = async (from: number, to: number, dictionary = false) => {
     const single = from === to;
     const term = single ? section.words[from].text.toLowerCase().replace(/’/g, "'") : rangeText(section, from, to);
     const surface = term.toLowerCase();
@@ -386,13 +387,18 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     // learning, also offline. It used to go to the dictionary like a new
     // word, so the sheet showed another meaning, or nothing when the
     // dictionary could not be reached.
-    const own = cardForTerm(cardIndex, surface);
+    // A guess that is not sure ("ground" for a "grind" card) goes to the
+    // dictionary and offers the card; a sure one shows the card with a way
+    // to the dictionary in case the guess is wrong.
+    const match = dictionary ? undefined : matchCard(cardIndex, surface);
+    const own = match?.sure ? match.card : undefined;
     if (own) {
       // Looking up a word that has a card is the plainest sign it was not
       // remembered in the text: it comes back for review tomorrow.
       onCardLookedUp?.(own.id);
       const item = toItem({ front: own.front, back: own.back, kind: own.kind || (single ? 'word' : 'phrase'), sourceSentence: sentence, selected: false, alreadyInDeck: true }, {
         forms: single ? [surface] : [], ranges: single ? undefined : [[from, to]], at: from, tapped: term,
+        ...(match!.exact ? {} : { viaForm: surface }),
       });
       setItems(prev => [...prev, item]);
       setSelectedUid(item.uid);
@@ -400,9 +406,12 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       return;
     }
     pending.current.add(surface);
-    const inDeck = hasCard(surface);
+    // Asked for the word as written: only a card of exactly this word counts.
+    const carded = (t: string) => (dictionary ? deckKeys.has(normalizeTerm(t)) : hasCard(t));
+    const inDeck = carded(surface);
     const temp = toItem({ front: term, back: '…', kind: single ? 'word' : 'phrase', sourceSentence: sentence, selected: false, alreadyInDeck: inDeck }, {
       forms: single ? [surface] : [], ranges: single ? undefined : [[from, to]], at: from, loading: true, tapped: term,
+      ...(match && !match.sure ? { maybeCardId: match.card.id } : {}),
     });
     setItems(prev => [...prev, temp]);
     setSelectedUid(temp.uid);
@@ -424,7 +433,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
         settle(temp.uid, it => {
           const card = enrichmentToCard(surface, sentence, entry!, it.kind);
           const front = single ? card.front : term; // a dictionary headword for a phrase is the phrase itself
-          const deck = hasCard(front) || inDeck;
+          const deck = carded(front) || inDeck;
           return { ...it, ...card, front, key: normalizeTerm(front), loading: false, alreadyInDeck: deck, selected: false };
         });
         setSaved(false);
@@ -515,8 +524,11 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   const tapWord = (i: number) => {
     setSentenceResult(null);
     setSelection(null);
-    // A word with a note opens the note; the note offers the word's meaning.
-    if (notesAt[i]?.length) {
+    // A word with a comment of the reader's opens it; the note offers the
+    // word's meaning. A kept translation does not stop the tap (it covers a
+    // whole sentence, so every word of it used to open the translation
+    // first): the word's sheet offers it instead.
+    if (notesAt[i]?.some(n => n.kind === 'comment')) {
       setSelectedUid(null);
       setNoteDraft(null);
       setNotesOpenAt(i);
@@ -616,7 +628,9 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     }
   };
 
-  const extract = async (perSection: number, includeGrammar: boolean): Promise<Item[]> => {
+  // `pick`: tick the words found for cards («واژه‌های سخت»); the words shown
+  // before reading are only met, so leaving the section asks nothing.
+  const extract = async (perSection: number, includeGrammar: boolean, pick = true): Promise<Item[]> => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -643,7 +657,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
         .filter(c => !listedKeys.has(normalizeTerm(c.front)))
         // A word the AI chose but rates below the learner's level is listed but
         // not picked. Free dictionaries already pick by level, so theirs stay.
-        .map(c => toItem({ ...c, selected: !c.alreadyInDeck && !(c.kind === 'word' && c.origin?.by === 'ai' && isBelowLevel(c.level, level)) }));
+        .map(c => toItem({ ...c, selected: pick && !c.alreadyInDeck && !(c.kind === 'word' && c.origin?.by === 'ai' && isBelowLevel(c.level, level)) }));
       if (result.fallbackSections > 0) {
         showToast(`هوش مصنوعی جواب نداد؛ از دیکشنری رایگان استفاده شد.${result.aiError ? ` ${ltr(result.aiError)}` : ''}`);
       } else if (fresh.length === 0) {
@@ -672,7 +686,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   // Before reading: the section's hardest words, to meet them first.
   const runPreRead = async () => {
     setPreRead({ state: 'loading', uids: [] });
-    const found = await extract(PRE_READ_WORDS, false);
+    const found = await extract(PRE_READ_WORDS, false, false);
     setPreRead({ state: 'shown', uids: found.filter(it => !it.alreadyInDeck && it.kind !== 'grammar').slice(0, PRE_READ_WORDS).map(it => it.uid) });
   };
   useEffect(() => {
@@ -781,13 +795,12 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   const sectionEmpty = section.words.length === 0;
 
   // Opened at a word (a note's place, a word from the list): it is brought
-  // into view; opened at the end (going back from the next section), the
-  // last lines are.
+  // into view.
   // Any other way, the section opens at its top: going on from the end of
   // the section before left the page scrolled to the bottom, so the next
   // section opened on its last lines.
   useEffect(() => {
-    const at = entry.kind === 'word' ? entry.word : entry.kind === 'end' ? section.words.length - 1 : -1;
+    const at = entry.kind === 'word' ? entry.word : -1;
     if (at < 0) { window.scrollTo({ top: 0 }); return; }
     const timer = setTimeout(() => document.querySelector(`[data-wi="${at}"]`)?.scrollIntoView({ block: 'center' }), 50);
     return () => clearTimeout(timer);
@@ -922,7 +935,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     await onSaveNote(note);
     setNoteDraft(null);
     setSelection(null);
-    showToast(draft.kind === 'translation' ? 'ترجمه ذخیره شد؛ روی واژه‌های آبی بزن تا ببینی‌اش.' : 'یادداشت ذخیره شد.');
+    showToast(draft.kind === 'translation' ? 'ترجمه ذخیره شد؛ با زدن روی هر واژهٔ آبی، «ترجمهٔ ذخیره‌شده» را می‌بینی.' : 'یادداشت ذخیره شد.');
   };
   const removeNote = async (note: TextNote) => {
     if (!onSaveNote || !window.confirm(note.kind === 'translation' ? 'این ترجمهٔ ذخیره‌شده حذف شود؟' : 'این یادداشت حذف شود؟')) return;
@@ -1183,6 +1196,22 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
             )}
           </section>
   );
+  // The card shown for a word through a base form is not this word: ask the
+  // dictionary for the word as written instead.
+  const notThisCard = (it: Item) => {
+    if (it.at === undefined) return;
+    setItems(prev => prev.filter(x => x.uid !== it.uid));
+    void lookUp(it.at, it.at, true);
+  };
+  // The word may be a form of a card ("ground" of "grind"): show the card.
+  const showMaybeCard = (it: Item, card: Flashcard) => {
+    onCardLookedUp?.(card.id);
+    setItems(prev => prev.map(x => (x.uid === it.uid ? {
+      ...x, front: card.front, back: card.back, key: normalizeTerm(card.front), kind: card.kind || 'word',
+      alreadyInDeck: true, selected: false, loading: false, maybeCardId: undefined, viaForm: x.tapped || x.front,
+    } : x)));
+  };
+
   // The picked words, or the open word: a sheet over the page (book mode,
   // small screens), or a card in the side column of a wide scrolling page.
   const sheets = (floating: boolean) => {
@@ -1190,6 +1219,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     // A word with a card shows what the card says (also when the word came
     // from "find hard words", which looked it up in a dictionary).
     const ownCard = detail?.alreadyInDeck && detail.kind !== 'grammar' ? cardForTerm(cardIndex, detail.front) : undefined;
+    const maybeCard = detail?.maybeCardId ? cards.find(c => c.id === detail.maybeCardId && !c.isDeleted) : undefined;
     const shown: Item | undefined = detail && ownCard ? {
       ...detail,
       front: ownCard.front,
@@ -1259,6 +1289,26 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
                 <p className="self-start text-xs rounded-full px-2.5 py-0.5 bg-brand-50 text-brand-800 dark:bg-brand-900/40 dark:text-brand-200">
                   از کارت خودت · {STAGE_NAMES[masteryStage(ownCard)]}
                 </p>
+              )}
+              {/* The card was found through a base form, which can be wrong:
+                  one tap asks the dictionary for the word as written. */}
+              {ownCard && shown.viaForm && shown.at !== undefined && (
+                <button type="button" onClick={() => notThisCard(shown)}
+                  className="self-start min-h-[36px] text-sm font-bold text-brand-700 dark:text-brand-300 underline underline-offset-4">
+                  «<bdi dir="ltr" className="font-en">{shown.viaForm}</bdi>» این واژه نیست؟ معنی از دیکشنری
+                </button>
+              )}
+              {shown.at !== undefined && notesAt[shown.at]?.some(n => n.kind === 'translation') && (
+                <button type="button" onClick={() => { const at = shown.at!; setSelectedUid(null); setNotesOpenAt(at); }}
+                  className="self-start min-h-[36px] px-3 rounded-xl text-sm font-bold bg-sky-50 text-sky-900 hover:bg-sky-100 dark:bg-sky-900/40 dark:text-sky-100">
+                  ترجمهٔ ذخیره‌شده
+                </button>
+              )}
+              {!ownCard && maybeCard && (
+                <button type="button" onClick={() => showMaybeCard(shown, maybeCard)}
+                  className="self-start min-h-[36px] text-sm font-bold text-brand-700 dark:text-brand-300 underline underline-offset-4">
+                  شاید شکلی از «<bdi dir="ltr" className="font-en">{maybeCard.front}</bdi>» باشد: کارت خودت
+                </button>
               )}
               {ownCard && detail && detail.kind !== 'grammar' && useAi && !aiOff.current && (
                 detail.here?.sense ? (

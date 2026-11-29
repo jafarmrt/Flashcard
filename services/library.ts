@@ -5,7 +5,8 @@
 
 import type { CardOrigin, Chapter, ChapterText, Deck, Flashcard, Occurrence, Source, SourceKind, TextDoc } from '../types';
 import { findSentence, splitIntoChunks, wordCount } from './textChunker.js';
-import { lemmaCandidates, termWords, tokensOf } from './lemma.js';
+import { baseGuesses, fitsPartOfSpeech, termWords, tokensOf, type FormRole } from './lemma.js';
+import { cardForTerm } from './cardLookup.js';
 import { normalizeTerm } from './vocabMerge.js';
 
 export interface ChapterInput {
@@ -139,16 +140,21 @@ export const sourceProgress = (chapters: Chapter[]): SourceProgress => {
   };
 };
 
-// Where to continue: the saved position when it is still open, else the first
-// unfinished section of the first unfinished chapter.
+// Where to continue: the saved position when it is still open, else the
+// next unfinished section after it (in its chapter, then in the chapters
+// after), and only then one before it. A reader who started at chapter 5
+// and finished a section there goes on in chapter 5, not back to a preface
+// they skipped.
 export const continuePoint = (source: Source, chapters: Chapter[]): { chapter: Chapter; chunk: number } | null => {
   const list = chaptersOf(source.id, chapters);
   if (list.length === 0) return null;
-  const saved = source.position && list.find(c => c.id === source.position!.chapterId);
+  const at = source.position ? list.findIndex(c => c.id === source.position!.chapterId) : -1;
+  const saved = at >= 0 ? list[at] : undefined;
   if (saved && !saved.completed.includes(source.position!.chunk) && source.position!.chunk < saved.chunkCount) {
     return { chapter: saved, chunk: source.position!.chunk };
   }
-  const next = list.find(c => !isChapterFinished(c)) || list[list.length - 1];
+  const order = at >= 0 ? [...list.slice(at), ...list.slice(0, at)] : list;
+  const next = order.find(c => !isChapterFinished(c)) || list[list.length - 1];
   return { chapter: next, chunk: currentChunkOf(next) };
 };
 
@@ -177,17 +183,10 @@ export const cardIndex = (cards: Flashcard[]): Map<string, Flashcard> => {
   return map;
 };
 
-export const findCard = (term: string, index: Map<string, Flashcard>): Flashcard | undefined => {
-  const key = normalizeTerm(term);
-  if (!key) return undefined;
-  const direct = index.get(key);
-  if (direct || key.includes(' ')) return direct;
-  for (const form of lemmaCandidates(key)) {
-    const hit = index.get(normalizeTerm(form));
-    if (hit) return hit;
-  }
-  return undefined;
-};
+// The same rule as the reader's (services/cardLookup): a word saved from a
+// text joins a card only when it surely is a form of it ("ground" makes its
+// own card, not a place of "grind").
+export const findCard = (term: string, index: Map<string, Flashcard>): Flashcard | undefined => cardForTerm(index, term);
 
 export const newOccurrence = (
   card: Pick<Flashcard, 'id'>, chapter: Pick<Chapter, 'id' | 'sourceId'>, chunk: number, sentence: string | undefined, now: Date = new Date(),
@@ -205,16 +204,28 @@ export const newOccurrence = (
 // Cards whose term is in a text, in any form ("decided" for "decide", "took
 // it into account" for "take into account"), with the sentence it is in.
 // Grammar cards are left out: their front is a pattern, not words to find.
-export const cardsInText = <T extends Pick<Flashcard, 'front' | 'kind' | 'isDeleted'>>(text: string, cards: T[]): { card: T; sentence: string }[] => {
-  const forms = new Set<string>();
-  for (const token of tokensOf(text)) for (const form of lemmaCandidates(token)) forms.add(form);
+// A word's card only when it surely is one of its forms, by the card's part
+// of speech (services/lemma baseGuesses); a phrase by its first word.
+export const cardsInText = <T extends Pick<Flashcard, 'front' | 'kind' | 'isDeleted'> & { partOfSpeech?: string }>(text: string, cards: T[]): { card: T; sentence: string }[] => {
+  // Every form a word of the text can be, with what that form must be.
+  const forms = new Map<string, Set<FormRole>>();
+  const note = (form: string, role: FormRole) => {
+    const roles = forms.get(form);
+    if (roles) roles.add(role); else forms.set(form, new Set([role]));
+  };
+  for (const token of tokensOf(text)) {
+    note(token.toLowerCase().replace(/’/g, "'"), 'any');
+    for (const guess of baseGuesses(token)) if (guess.sure) note(guess.form, guess.role);
+  }
   const out: { card: T; sentence: string }[] = [];
   const seen = new Set<string>();
   for (const card of cards) {
     if (card.isDeleted || card.kind === 'grammar') continue;
     const key = normalizeTerm(card.front);
     const first = termWords(key)[0];
-    if (!first || seen.has(key) || !forms.has(first.toLowerCase())) continue;
+    const roles = first ? forms.get(first.toLowerCase()) : undefined;
+    if (!roles || seen.has(key)) continue;
+    if (!key.includes(' ') && ![...roles].some(role => fitsPartOfSpeech(role, card.partOfSpeech))) continue;
     const sentence = findSentence(text, key);
     if (!sentence) continue;
     seen.add(key);

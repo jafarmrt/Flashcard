@@ -107,6 +107,21 @@ test('resolveDriveStartPosition prioritizes exact audioPosition over reading pos
   assert.equal(resumed?.pieceIndex, 0);
   assert.equal(resumed?.sourceOfSpot, 'reading');
 
+  // Read on the phone after the last drive: the reading is newer and wins.
+  const readLater = resolveDriveStartPosition({
+    id: 'src-1',
+    position: { chapterId: 'ch-2', chunk: 1, at: '2026-11-28T08:00:00.000Z' },
+    audioPosition: { chapterId: 'ch-3', chunk: 2, pieceIndex: 4, updatedAt: '2026-11-27T08:00:00.000Z' },
+  }, chapters);
+  assert.deepEqual([readLater?.chapter.id, readLater?.chunk, readLater?.pieceIndex, readLater?.sourceOfSpot], ['ch-2', 1, 0, 'reading']);
+  // The same section opened again: the exact listening spot is kept.
+  const sameSection = resolveDriveStartPosition({
+    id: 'src-1',
+    position: { chapterId: 'ch-3', chunk: 2, at: '2026-11-28T08:00:00.000Z' },
+    audioPosition: { chapterId: 'ch-3', chunk: 2, pieceIndex: 4, updatedAt: '2026-11-27T08:00:00.000Z' },
+  }, chapters);
+  assert.equal(sameSection?.pieceIndex, 4);
+
   const unread = resolveDriveStartPosition({ id: 'src-1' }, chapters);
   assert.equal(unread?.chapter.id, 'ch-2');
   assert.equal(unread?.chunk, 1);

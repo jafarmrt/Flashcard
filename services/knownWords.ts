@@ -3,7 +3,7 @@
 // again, in any book and in any form ("decided" once "decide" is known).
 
 import type { KnownWord } from '../types';
-import { lemmaCandidates, tokensOf } from './lemma.js';
+import { sureForms, tokensOf } from './lemma.js';
 import { existingTermsInText, normalizeTerm } from './vocabMerge.js';
 
 export const knownTermSet = (rows: KnownWord[]): Set<string> => {
@@ -19,7 +19,7 @@ export const knownMatch = (term: string, known: Set<string>): string | undefined
   const key = normalizeTerm(term);
   if (!key) return undefined;
   if (known.has(key)) return key;
-  return lemmaCandidates(key).map(normalizeTerm).find(form => known.has(form));
+  return sureForms(key).map(normalizeTerm).find(form => known.has(form));
 };
 
 export const isKnownTerm = (term: string, known: Set<string>): boolean => knownMatch(term, known) !== undefined;
