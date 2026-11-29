@@ -506,3 +506,38 @@ export interface SavedStudyLesson {
   updatedAt: string;
   isDeleted?: boolean;
 }
+
+// --- Word podcast (services/podcast) -----------------------------------------
+
+export type PodcastScenario = 'story' | 'dialogue' | 'coach' | 'book';
+export type PodcastMinutes = 15 | 20;
+export type PodcastSpeaker = 'A' | 'B';
+
+export type PodcastSegment =
+  | { kind: 'section'; title: string } // where «بعدی» and «قبلی» jump
+  | { kind: 'say'; speaker: PodcastSpeaker; text: string }
+  | { kind: 'word'; cardId: string } // the word, said slowly; its Persian meaning when that is on
+  | { kind: 'pause'; seconds: number }; // silence to answer in one's head
+
+export interface PodcastWord {
+  cardId: string;
+  word: string;
+  meaningFa: string;
+}
+
+// A podcast episode's script, synced so it can be read and heard on every
+// device; its sound is made and kept on each device (services/speechCache).
+export interface PodcastEpisode {
+  id: string;
+  title: string;
+  scenario: PodcastScenario;
+  minutes: PodcastMinutes;
+  words: PodcastWord[];
+  segments: PodcastSegment[];
+  byAi: boolean; // false: made from the cards alone (no AI answered)
+  createdAt: string;
+  updatedAt: string;
+  position?: number; // the step where listening stopped (any device)
+  playedAt?: string;
+  isDeleted?: boolean; // a deleted episode keeps no script, only this mark
+}

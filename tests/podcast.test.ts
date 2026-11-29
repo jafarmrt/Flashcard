@@ -116,3 +116,69 @@ test('«قبلی» goes to the start of the section, or the one before when alre
   assert.equal(sectionStart(steps, 3, 1), 5);
   assert.equal(sectionStart(steps, 5, 1), 6, 'after the last section: the end');
 });
+
+test('time: each step has a length, a time finds its step, and the clock reads as minutes and seconds', async () => {
+  const { estimatedDurations, timelineOf, stepAtTime, clockOf } = await import('../services/podcast');
+  const steps = [
+    { section: 0, kind: 'speak' as const, text: 'one two three four five six seven' },
+    { section: 0, kind: 'pause' as const, ms: 4000 },
+    { section: 1, kind: 'speak' as const, text: 'harbor', slow: true },
+  ];
+  const d = estimatedDurations(steps);
+  assert.equal(d[1], 4000);
+  assert.ok(d[2] > estimatedDurations([{ section: 0, kind: 'speak', text: 'harbor' }])[0], 'a slow word takes longer');
+  assert.ok(estimatedDurations(steps, 1.5)[0] < d[0], 'faster speech, shorter steps');
+  const t = timelineOf([1000, 4000, 500]);
+  assert.deepEqual(t, { starts: [0, 1000, 5000], total: 5500 });
+  assert.deepEqual(stepAtTime(t, 0), { step: 0, offset: 0 });
+  assert.deepEqual(stepAtTime(t, 2500), { step: 1, offset: 1500 });
+  assert.deepEqual(stepAtTime(t, 99_000), { step: 2, offset: 499 }, 'past the end: the last step');
+  assert.equal(clockOf(185_400), '3:05');
+});
+
+test('the transcript has each section and line once, starting at the step a tap should go to', async () => {
+  const { transcriptOf } = await import('../services/podcast');
+  const episode: PodcastEpisode = {
+    id: 'e', title: 't', scenario: 'dialogue', minutes: 15, words, byAi: true, createdAt: '', updatedAt: '',
+    segments: [
+      { kind: 'section', title: 'The conversation' },
+      { kind: 'say', speaker: 'A', text: 'Hello there. Welcome.' },
+      { kind: 'word', cardId: 'c1' },
+      { kind: 'say', speaker: 'B', text: 'Thanks!' },
+      { kind: 'section', title: 'Quiz' },
+      { kind: 'pause', seconds: 4 },
+      { kind: 'word', cardId: 'c2' },
+    ],
+  };
+  for (const persian of [false, true]) {
+    const steps = podcastSteps(episode, { persian });
+    const t = transcriptOf(episode, steps);
+    assert.deepEqual(t.map(s => s.title), ['The conversation', 'Quiz']);
+    const lines = t.flatMap(s => s.lines);
+    for (const line of lines) {
+      const step = steps[line.step];
+      if (line.kind === 'say') assert.ok(line.text.startsWith(step.text!), `${persian}: a line starts where its step does`);
+      if (line.kind === 'word') assert.equal(step.text, line.text);
+      if (line.kind === 'pause') assert.equal(step.kind, 'pause');
+    }
+    assert.equal(lines.find(l => l.text === 'harbor')?.meaningFa, persian ? 'بندر' : undefined);
+  }
+});
+
+test('pieces and silences are joined as 16-bit sound, and old episodes go with their script', async () => {
+  const { joinPcm } = await import('../services/podcastAudio');
+  const pcm = joinPcm([new Float32Array([0, 1, -1, 2]), 1], 1000);
+  const samples = new Int16Array(pcm.buffer);
+  assert.deepEqual(Array.from(samples), [0, 32767, -32768, 32767, 0], 'clipped, then one ms of silence at 1 kHz');
+
+  const { olderThanKept, removedEpisode, liveEpisodes } = await import('../services/podcastStore');
+  const ep = (id: string, createdAt: string, extra: Partial<PodcastEpisode> = {}): PodcastEpisode => ({
+    id, title: id, scenario: 'story', minutes: 15, words, segments: [{ kind: 'say', speaker: 'A', text: 'x' }], byAi: true, createdAt, updatedAt: createdAt, ...extra,
+  });
+  const list = [ep('a', '2026-11-01'), ep('b', '2026-11-03'), ep('c', '2026-11-02'), ep('d', '2026-11-04', { isDeleted: true })];
+  assert.deepEqual(olderThanKept(list, 2).map(e => e.id), ['a']);
+  const gone = removedEpisode(list[0], '2026-11-29T00:00:00Z');
+  assert.equal(gone.isDeleted, true);
+  assert.deepEqual([gone.segments, gone.words], [[], []], 'no script left in the account');
+  assert.deepEqual(liveEpisodes(list).map(e => e.id), ['b', 'c', 'a']);
+});

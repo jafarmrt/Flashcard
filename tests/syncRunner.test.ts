@@ -23,6 +23,7 @@ const emptyLocal = (): LocalData => ({
   practice: [],
   themeExercises: [],
   studyLessons: [],
+  podcastEpisodes: [],
   logs: [],
   achievements: [],
 });

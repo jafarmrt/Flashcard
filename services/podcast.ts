@@ -13,8 +13,8 @@ import type { Flashcard, PracticeAnswer } from '../types';
 import { pickLessonCards } from './studyLesson';
 import { parseJsonFromAiResponse } from './geminiService';
 
-export type PodcastScenario = 'story' | 'dialogue' | 'coach' | 'book';
-export type PodcastMinutes = 15 | 20;
+import type { PodcastEpisode, PodcastMinutes, PodcastScenario, PodcastSegment, PodcastSpeaker, PodcastWord } from '../types';
+export type { PodcastEpisode, PodcastMinutes, PodcastScenario, PodcastSegment, PodcastSpeaker, PodcastWord };
 
 export const PODCAST_SCENARIOS: { id: PodcastScenario; titleFa: string; hintFa: string }[] = [
   { id: 'story', titleFa: 'داستان', hintFa: 'یک داستان کامل که واژه‌های امروز در آن آمده، بعد واژه‌به‌واژه و یادآوری' },
@@ -22,34 +22,6 @@ export const PODCAST_SCENARIOS: { id: PodcastScenario; titleFa: string; hintFa: 
   { id: 'coach', titleFa: 'مربی واژه', hintFa: 'هر واژه: معنی ساده، چند مثال، همنشین‌ها و یک پرسش یادآوری' },
   { id: 'book', titleFa: 'از کتاب‌های من', hintFa: 'جمله‌های کتاب‌های خودت که این واژه‌ها در آن‌ها بود، با توضیح و بازگویی ساده' },
 ];
-
-export type PodcastSpeaker = 'A' | 'B';
-
-export type PodcastSegment =
-  | { kind: 'section'; title: string } // where «بعدی» and «قبلی» jump
-  | { kind: 'say'; speaker: PodcastSpeaker; text: string }
-  | { kind: 'word'; cardId: string } // the word, said slowly; its Persian meaning when that is on
-  | { kind: 'pause'; seconds: number }; // silence to answer in one's head
-
-export interface PodcastWord {
-  cardId: string;
-  word: string;
-  meaningFa: string;
-}
-
-export interface PodcastEpisode {
-  id: string;
-  title: string;
-  scenario: PodcastScenario;
-  minutes: PodcastMinutes;
-  words: PodcastWord[];
-  segments: PodcastSegment[];
-  byAi: boolean; // false: made from the cards alone (no AI answered)
-  createdAt: string;
-  updatedAt: string;
-  position?: number; // the step where listening stopped
-  playedAt?: string;
-}
 
 // Spoken English runs at about 140 words a minute; the words left for the
 // pauses, the slow words and the Persian meanings make up the rest.
@@ -368,4 +340,78 @@ export const sectionStart = (steps: PodcastStep[], step: number, direction: -1 |
   if (step > own) return own;
   const previous = steps.slice(0, own).at(-1)?.section;
   return previous === undefined ? 0 : startOf(previous);
+};
+
+// --- Time ---------------------------------------------------------------------
+
+// How long each step takes, in ms. With the episode's sound made into one
+// file the real lengths are known (services/podcastAudio); before that, and
+// with the device's voice, they are estimated from the words and the speed.
+export const estimatedDurations = (steps: PodcastStep[], rate = 1): number[] =>
+  steps.map(s => s.kind === 'pause'
+    ? s.ms || 0
+    : Math.round((Math.max(1, (s.text || '').split(/\s+/).length) * (60_000 / SPOKEN_WORDS_PER_MINUTE) * (s.slow ? 2 : 1)) / rate) + 300);
+
+export interface Timeline { starts: number[]; total: number }
+export const timelineOf = (durations: number[]): Timeline => {
+  const starts: number[] = [];
+  let at = 0;
+  for (const d of durations) { starts.push(at); at += d; }
+  return { starts, total: at };
+};
+
+// The step playing at `ms`, and how far into it.
+export const stepAtTime = (timeline: Timeline, ms: number): { step: number; offset: number } => {
+  const { starts, total } = timeline;
+  if (starts.length === 0) return { step: 0, offset: 0 };
+  const t = Math.max(0, Math.min(ms, Math.max(0, total - 1)));
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= t) lo = mid; else hi = mid - 1;
+  }
+  return { step: lo, offset: t - starts[lo] };
+};
+
+// "۳:۰۵" for a time in ms.
+export const clockOf = (ms: number): string => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// The transcript: each section with its lines, a line being the steps of one
+// spoken segment (a paragraph, a word with its meaning, a silence), so a
+// tap on a line goes to where it starts.
+export interface TranscriptLine { step: number; kind: 'say' | 'word' | 'pause'; speaker?: PodcastSpeaker; text: string; meaningFa?: string }
+export interface TranscriptSection { title: string; lines: TranscriptLine[] }
+export const transcriptOf = (episode: PodcastEpisode, steps: PodcastStep[]): TranscriptSection[] => {
+  const sections: TranscriptSection[] = [];
+  const byId = new Map(episode.words.map(w => [w.cardId, w]));
+  let step = 0;
+  let current: TranscriptSection | null = null;
+  const section = () => (current ||= (sections.push({ title: '', lines: [] }), sections[sections.length - 1]));
+  for (const seg of episode.segments) {
+    if (seg.kind === 'section') {
+      current = { title: seg.title, lines: [] };
+      sections.push(current);
+      continue;
+    }
+    if (seg.kind === 'say') {
+      const pieces = splitSpeech(seg.text).length;
+      if (pieces === 0) continue;
+      section().lines.push({ step, kind: 'say', speaker: seg.speaker, text: seg.text });
+      step += pieces;
+    } else if (seg.kind === 'pause') {
+      section().lines.push({ step, kind: 'pause', text: '' });
+      step += 1;
+    } else {
+      const w = byId.get(seg.cardId);
+      if (!w) continue;
+      const withMeaning = steps[step + 1]?.cardId === w.cardId;
+      section().lines.push({ step, kind: 'word', text: w.word, ...(withMeaning ? { meaningFa: w.meaningFa } : {}) });
+      step += withMeaning ? 3 : 1;
+    }
+  }
+  return sections.filter(s => s.lines.length > 0);
 };

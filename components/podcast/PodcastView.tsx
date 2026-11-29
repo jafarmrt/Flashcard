@@ -1,68 +1,80 @@
 // The word podcast: pick how it is told, its length and whether each word's
-// Persian meaning follows it; make an episode from the cards; listen with
-// the screen dark and three big buttons, as in driving mode (whose audio
-// engine and wake lock it shares). The script and steps are services/podcast.
+// Persian meaning follows it; make an episode from the cards; then listen
+// at the wheel (DrivePlayer) or anywhere else with the script and a time bar
+// (ListenPlayer). Episodes sync between devices (table `podcastEpisodes`);
+// the sound, and the episode's sound file, are made on each device.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Flashcard, PracticeAnswer, Settings } from '../../types';
+import type { Flashcard, PodcastEpisode, PracticeAnswer, Settings } from '../../types';
 import type { CardPlace } from '../../services/library';
 import type { AiRequestOptions } from '../../services/geminiService';
 import { aiGenerate } from '../../services/aiClient';
-import { speechProvider, speechVoice, aiSpeechWithMeta } from '../../services/aiSpeech';
+import { aiSpeechWithMeta, speechModel, speechProvider, speechVoice } from '../../services/aiSpeech';
 import {
-  estimatedMinutes, generatePodcastEpisode, guestVoice, pickPodcastWords, PODCAST_SCENARIOS, podcastSteps,
-  sectionStart, type PodcastEpisode, type PodcastMinutes, type PodcastScenario,
+  estimatedMinutes, generatePodcastEpisode, guestVoice, pickPodcastWords, PODCAST_SCENARIOS, podcastSteps, transcriptOf,
+  type PodcastMinutes, type PodcastScenario,
 } from '../../services/podcast';
-import { deleteEpisode, listEpisodes, saveEpisode, savePosition } from '../../services/podcastStore';
+import { liveEpisodes } from '../../services/podcastStore';
+import { deleteEpisodeAudio, hasEpisodeAudio, readEpisodeAudio, renderEpisodeAudio, saveEpisodeAudio } from '../../services/podcastAudio';
 import type { ReadAloudVoice } from '../../services/readAloud';
-import { useDriveAudio, useWakeLock, withAiVoice } from '../driving/useDriveAudio';
+import { withAiVoice } from '../driving/useDriveAudio';
+import { DrivePlayer } from './DrivePlayer';
+import { ListenPlayer, type EpisodeFile } from './ListenPlayer';
+import { Transcript } from './Transcript';
 import { fa, Icon } from '../common/ui';
 
 interface PodcastViewProps {
   cards: Flashcard[];
   places: Map<string, CardPlace[]>;
   practice: PracticeAnswer[];
+  episodes: PodcastEpisode[];
   settings: Settings;
   aiOptions?: AiRequestOptions;
   onUpdateSettings: (changes: Partial<Settings>) => void;
-  onFlagCard: (cardId: string) => void; // «نشان»: to look at after driving (driving mode's tray)
+  onSaveEpisode: (episode: PodcastEpisode) => Promise<void>;
+  onDeleteEpisode: (id: string) => Promise<void>;
+  onSavePosition: (id: string, step: number) => Promise<void>;
+  onFlagCard: (cardId: string) => void; // «نشان»: to look at later (driving mode's tray)
   onExit: () => void;
 }
 
-const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const box = 'rounded-2xl border border-slate-800 bg-slate-900/70';
 
-export const PodcastView: React.FC<PodcastViewProps> = ({ cards, places, practice, settings, aiOptions, onUpdateSettings, onFlagCard, onExit }) => {
+export const PodcastView: React.FC<PodcastViewProps> = ({
+  cards, places, practice, episodes, settings, aiOptions, onUpdateSettings, onSaveEpisode, onDeleteEpisode, onSavePosition, onFlagCard, onExit,
+}) => {
   const scenario: PodcastScenario = settings.podcastScenario || 'story';
   const minutes: PodcastMinutes = settings.podcastMinutes === 20 ? 20 : 15;
   const persian = !!settings.podcastPersian;
   const voice: ReadAloudVoice = settings.driveVoice || settings.readAloudVoice || 'device';
-  const rate = settings.driveRate || 1;
   const liveCards = useMemo(() => cards.filter(c => !c.isDeleted && c.kind !== 'grammar' && c.front.trim() && c.back.trim()), [cards]);
+  const list = useMemo(() => liveEpisodes(episodes), [episodes]);
 
-  const [episodes, setEpisodes] = useState<PodcastEpisode[]>([]);
+  const twoVoices = voice === 'ai' && speechProvider(settings) === 'gemini';
+  const guest = twoVoices ? guestVoice(speechVoice(settings)) : undefined;
+  // The sound file belongs to the episode, the Persian switch and the voices.
+  const fileKey = useCallback((e: PodcastEpisode) =>
+    [e.id, e.createdAt, persian ? 'fa' : 'en', speechProvider(settings), speechModel(settings), speechVoice(settings), guest || ''].join('|'),
+  [persian, settings, guest]);
+
   const [making, setMaking] = useState<{ done: number; total: number } | null>(null);
   const [message, setMessage] = useState('');
-  const [playing, setPlaying] = useState<PodcastEpisode | null>(null);
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [preparing, setPreparing] = useState<{ id: string; done: number; total: number } | null>(null);
-  const prepareAbort = useRef<AbortController | null>(null);
+  // The episode playing, how, its sound file, and the step it started at
+  // (where it was left, on any device).
+  const [open, setOpen] = useState<{ id: string; mode: 'listen' | 'drive'; file: EpisodeFile | null; start: number } | null>(null);
+  const [reading, setReading] = useState<string | null>(null); // the episode whose script is shown
+  const [files, setFiles] = useState<Record<string, boolean>>({});
+  const [rendering, setRendering] = useState<{ id: string; done: number; total: number } | null>(null);
+  const renderAbort = useRef<AbortController | null>(null);
 
-  const refresh = useCallback(() => { listEpisodes().then(setEpisodes).catch(error => console.error('Reading the podcast episodes failed:', error)); }, []);
-  useEffect(refresh, [refresh]);
-
-  // Played with the current voice settings, read when each piece starts.
-  const latest = useRef({ rate, voice, settings });
-  latest.current = { rate, voice, settings };
-  const getAudioConfig = useCallback(() => latest.current, []);
-  const noCacheNote = useCallback(() => undefined, []);
-  const { runIdRef, haltAudio, unlockAudio, playUtterance } = useDriveAudio(getAudioConfig, noCacheNote);
-  useWakeLock(!!playing && !paused);
-
-  const steps = useMemo(() => (playing ? podcastSteps(playing, { persian }) : []), [playing, persian]);
-  const guest = guestVoice(speechVoice(settings));
-  const twoVoices = voice === 'ai' && speechProvider(settings) === 'gemini';
+  useEffect(() => {
+    let alive = true;
+    if (voice !== 'ai') return;
+    Promise.all(list.map(async e => [e.id, await hasEpisodeAudio(fileKey(e))] as const))
+      .then(pairs => alive && setFiles(Object.fromEntries(pairs)));
+    return () => { alive = false; };
+  }, [list, voice, fileKey]);
+  useEffect(() => () => renderAbort.current?.abort(), []);
 
   // --- Making an episode ---------------------------------------------------
   const make = async () => {
@@ -77,8 +89,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({ cards, places, practic
         onPart: (done, total) => setMaking({ done, total }),
       });
       if (!episode) { setMessage('ساختن قسمت ممکن نشد.'); return; }
-      await saveEpisode(episode);
-      refresh();
+      await onSaveEpisode(episode);
       setMessage(episode.byAi
         ? `قسمت تازه آماده است: حدود ${fa(estimatedMinutes(podcastSteps(episode, { persian })))} دقیقه.`
         : 'هوش مصنوعی جواب نداد؛ یک قسمت کوتاه از خود کارت‌ها ساخته شد.');
@@ -90,150 +101,61 @@ export const PodcastView: React.FC<PodcastViewProps> = ({ cards, places, practic
     }
   };
 
-  // Every AI piece of an episode made and kept on the device at home, so in
-  // the car it plays without the internet.
-  const prepare = async (episode: PodcastEpisode) => {
-    const pieces = podcastSteps(episode, { persian }).filter(s => s.kind === 'speak' && (s.lang === 'en-US' || speechProvider(settings) === 'gemini'));
+  // The episode's sound as one file (AI voice only): every second reachable,
+  // playable without the internet, and savable.
+  const makeFile = async (episode: PodcastEpisode) => {
+    const steps = podcastSteps(episode, { persian });
     const controller = new AbortController();
-    prepareAbort.current = controller;
-    setPreparing({ id: episode.id, done: 0, total: pieces.length });
-    let failed = 0;
-    for (let i = 0; i < pieces.length && !controller.signal.aborted; i++) {
-      const s = pieces[i];
-      try {
-        await aiSpeechWithMeta(s.text!, withAiVoice(settings, s.speaker === 'B' && twoVoices ? guest : undefined));
-      } catch {
-        failed++;
+    renderAbort.current = controller;
+    setRendering({ id: episode.id, done: 0, total: steps.length });
+    try {
+      const { wav, durations } = await renderEpisodeAudio(steps, async step => {
+        // Persian has an AI voice only with Gemini; OpenRouter's is left out of the file.
+        if (step.lang === 'fa-IR' && speechProvider(settings) !== 'gemini') return null;
+        return (await aiSpeechWithMeta(step.text!, withAiVoice(settings, step.speaker === 'B' ? guest : undefined))).blob;
+      }, (done, total) => setRendering({ id: episode.id, done, total }), controller.signal);
+      await saveEpisodeAudio({ key: fileKey(episode), episodeId: episode.id, bytes: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer, durations });
+      setFiles(f => ({ ...f, [episode.id]: true }));
+      setMessage(`فایل صوتی آماده است (${fa(Math.round(wav.byteLength / 1_048_576))} مگابایت): بی‌اینترنت پخش می‌شود و به هر ثانیه می‌شود رفت.`);
+    } catch (error) {
+      if ((error as Error)?.name !== 'AbortError') {
+        console.error('Making the podcast file failed:', error);
+        setMessage('ساختن فایل صوتی ناموفق بود؛ گزارشش در «وضعیت و عیب‌یابی» هست.');
       }
-      setPreparing({ id: episode.id, done: i + 1, total: pieces.length });
+    } finally {
+      setRendering(null);
     }
-    setPreparing(null);
-    if (!controller.signal.aborted) setMessage(failed ? `${fa(failed)} تکه آماده نشد؛ در ماشین از اینترنت گرفته می‌شود.` : 'صدای این قسمت آماده است و بی‌اینترنت پخش می‌شود.');
   };
 
   // --- Playing ---------------------------------------------------------------
-  const open = (episode: PodcastEpisode) => {
-    unlockAudio(); // the tap that opens it lets later pieces play without one
-    const all = podcastSteps(episode, { persian });
-    setIndex(Math.min(episode.position || 0, Math.max(0, all.length - 1)));
-    setPaused(false);
-    setPlaying(episode);
+  const play = async (episode: PodcastEpisode, mode: 'listen' | 'drive') => {
+    let file: EpisodeFile | null = null;
+    if (mode === 'listen' && voice === 'ai') {
+      const kept = await readEpisodeAudio(fileKey(episode));
+      if (kept) file = { url: URL.createObjectURL(new Blob([kept.bytes], { type: 'audio/wav' })), durations: kept.durations, bytes: kept.bytes.byteLength };
+    }
+    setOpen({ id: episode.id, mode, file, start: episode.position || 0 });
+  };
+  const close = () => {
+    if (open?.file) URL.revokeObjectURL(open.file.url);
+    setOpen(null);
   };
 
-  const stop = useCallback(() => {
-    haltAudio();
-    if (playing) void savePosition(playing.id, index).then(refresh);
-    setPlaying(null);
-  }, [haltAudio, playing, index, refresh]);
-
-  useEffect(() => {
-    if (!playing || paused) return;
-    if (index >= steps.length) {
-      void savePosition(playing.id, 0).then(refresh);
-      setPlaying(null);
-      setMessage('این قسمت تمام شد.');
-      return;
-    }
-    const run = ++runIdRef.current;
-    const step = steps[index];
-    const next = steps[index + 1];
-    void (async () => {
-      if (step.kind === 'pause') await sleep(step.ms || 0);
-      else await playUtterance(step.text!, {
-        lang: step.lang || 'en-US',
-        slow: step.slow,
-        aiVoice: step.speaker === 'B' && twoVoices ? guest : undefined,
-        // Made while this piece plays, only when the next has the same voice.
-        prefetchNext: next?.kind === 'speak' && next.lang === 'en-US' && next.speaker === step.speaker ? next.text : undefined,
-      }, run);
-      // Still this run (no pause, skip or stop meanwhile): on to the next.
-      if (runIdRef.current === run) setIndex(i => i + 1);
-    })();
-  }, [playing, paused, index, steps, playUtterance, runIdRef, twoVoices, guest, refresh]);
-
-  // Where listening stopped is kept at each new section and on pause.
-  const section = steps[index]?.section ?? 0;
-  useEffect(() => {
-    if (playing) void savePosition(playing.id, index);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the section changes
-  }, [playing?.id, section]);
-
-  const togglePause = useCallback(() => {
-    if (paused) { unlockAudio(); setPaused(false); return; }
-    haltAudio();
-    setPaused(true);
-    if (playing) void savePosition(playing.id, index);
-  }, [paused, haltAudio, unlockAudio, playing, index]);
-
-  const jump = useCallback((direction: -1 | 1) => {
-    haltAudio();
-    setIndex(i => sectionStart(steps, i, direction));
-  }, [haltAudio, steps]);
-
-  // The car's buttons and the lock screen.
-  useEffect(() => {
-    if (!playing || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    const ms = navigator.mediaSession;
-    try {
-      ms.metadata = new MediaMetadata({ title: playing.title, artist: 'پادکست واژه‌ها · واژه‌خوان' });
-      ms.playbackState = paused ? 'paused' : 'playing';
-      ms.setActionHandler('play', () => { if (paused) togglePause(); });
-      ms.setActionHandler('pause', () => { if (!paused) togglePause(); });
-      ms.setActionHandler('previoustrack', () => jump(-1));
-      ms.setActionHandler('nexttrack', () => jump(1));
-    } catch { /* partly supported */ }
-    return () => {
-      try {
-        for (const action of ['play', 'pause', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) ms.setActionHandler(action, null);
-        ms.metadata = null;
-        ms.playbackState = 'none';
-      } catch { /* partly supported */ }
-    };
-  }, [playing, paused, togglePause, jump]);
-
-  useEffect(() => () => prepareAbort.current?.abort(), []);
-
-  // --- Player screen -------------------------------------------------------
-  if (playing) {
-    const step = steps[Math.min(index, steps.length - 1)];
-    const sections = playing.segments.filter(s => s.kind === 'section') as { kind: 'section'; title: string }[];
-    const word = step?.cardId ? playing.words.find(w => w.cardId === step.cardId) : undefined;
-    return (
-      <div dir="rtl" className="min-h-screen bg-[#0B110F] text-slate-100 font-fa p-4 sm:p-6 flex flex-col gap-5">
-        <header className="flex items-center justify-between gap-3">
-          <button type="button" onClick={stop} className="min-h-[48px] px-4 rounded-2xl bg-slate-800 font-bold inline-flex items-center gap-2"><Icon.Back size={18} />پایان</button>
-          <div className="text-left min-w-0">
-            <p dir="ltr" className="font-en font-bold truncate">{playing.title}</p>
-            <p className="text-xs text-slate-400">
-              {sections[section]?.title ? <bdi dir="ltr" className="font-en">{sections[section].title}</bdi> : null} · بخش {fa(section + 1)} از {fa(Math.max(1, sections.length))}
-            </p>
-          </div>
-        </header>
-
-        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-          <div className="h-full bg-brand-500" style={{ width: `${Math.round((index / Math.max(1, steps.length)) * 100)}%` }} />
-        </div>
-
-        <section className={`${box} flex-1 min-h-[30vh] p-5 flex flex-col justify-center gap-3`}>
-          {step?.kind === 'pause'
-            ? <p className="text-center text-2xl text-slate-300">… در ذهنت جواب بده …</p>
-            : <p dir={step?.lang === 'fa-IR' ? 'rtl' : 'ltr'} className={`${step?.lang === 'fa-IR' ? 'font-fa' : 'font-read'} text-2xl sm:text-3xl leading-relaxed ${step?.slow ? 'font-bold text-center text-4xl' : ''}`}>{step?.text}</p>}
-          {step?.speaker === 'B' && <p className="text-xs text-slate-500 text-center">گوینده دوم</p>}
-        </section>
-
-        <div className="grid grid-cols-3 gap-3">
-          <button type="button" onClick={() => jump(-1)} aria-label="بخش قبلی" className="min-h-[88px] rounded-2xl bg-slate-900 border border-slate-800 font-extrabold text-lg">قبلی</button>
-          <button type="button" onClick={togglePause} aria-label={paused ? 'ادامه پخش' : 'مکث پخش'} className="min-h-[88px] rounded-2xl bg-brand-600 text-white font-extrabold text-xl inline-flex items-center justify-center gap-2">
-            {paused ? <Icon.Speaker size={26} /> : <Icon.Pause size={26} />}{paused ? 'ادامه' : 'مکث'}
-          </button>
-          <button type="button" onClick={() => jump(1)} aria-label="بخش بعدی" className="min-h-[88px] rounded-2xl bg-slate-900 border border-slate-800 font-extrabold text-lg">بعدی</button>
-        </div>
-        <button type="button" disabled={!word} onClick={() => word && onFlagCard(word.cardId)}
-          className="w-full min-h-[88px] rounded-3xl bg-amber-500 text-slate-950 font-extrabold text-xl inline-flex items-center justify-center gap-3 disabled:opacity-30">
-          <Icon.Bookmark size={24} />{word ? <>نشان «<bdi dir="ltr" className="font-en">{word.word}</bdi>» برای بعد از رانندگی</> : 'نشان واژه'}
-        </button>
-      </div>
-    );
+  const playing = open ? list.find(e => e.id === open.id) : undefined;
+  // The steps of the episode being played stay as they were when it opened:
+  // a sync hands back a new copy (its position saved), not a new script.
+  const steps = useMemo(() => (playing ? podcastSteps(playing, { persian }) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the script, not the row's position
+    [playing?.id, playing?.createdAt, persian]);
+  if (playing && open) {
+    const start = Math.min(open.start, Math.max(0, steps.length - 1));
+    const savePosition = (step: number) => { void onSavePosition(playing.id, step); };
+    const finished = () => { void onSavePosition(playing.id, 0); close(); setMessage('این قسمت تمام شد.'); };
+    return open.mode === 'drive'
+      ? <DrivePlayer episode={playing} steps={steps} initialStep={start} settings={settings} voice={voice} guestVoice={guest}
+          onSavePosition={savePosition} onFlagCard={onFlagCard} onEnd={finished} onExit={close} />
+      : <ListenPlayer episode={playing} steps={steps} initialStep={start} settings={settings} voice={voice} guestVoice={guest}
+          file={open.file} onSavePosition={savePosition} onFlagCard={onFlagCard} onExit={close} />;
   }
 
   // --- Setup and episodes ----------------------------------------------------
@@ -245,7 +167,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({ cards, places, practic
           <h1 className="text-xl sm:text-2xl font-extrabold inline-flex items-center gap-2"><Icon.Headphones size={24} className="text-brand-400" />پادکست واژه‌ها</h1>
           <button type="button" onClick={onExit} className="min-h-[44px] px-4 rounded-xl bg-slate-800 font-bold">برگشت</button>
         </header>
-        <p className="text-sm text-slate-400 leading-relaxed">قسمتی ۱۵ یا ۲۰ دقیقه‌ای از واژه‌های خودت، تمام انگلیسی، برای گوش دادن در راه. واژه‌ها همان‌هایی‌اند که به فراموشی نزدیک‌ترند.</p>
+        <p className="text-sm text-slate-400 leading-relaxed">قسمتی ۱۵ یا ۲۰ دقیقه‌ای از واژه‌های خودت، تمام انگلیسی. واژه‌ها همان‌هایی‌اند که به فراموشی نزدیک‌ترند. قسمت‌ها روی همهٔ دستگاه‌هایت هستند.</p>
 
         <section className={`${box} p-4 flex flex-col gap-3`}>
           <h2 className="font-bold">چطور گفته شود</h2>
@@ -283,26 +205,33 @@ export const PodcastView: React.FC<PodcastViewProps> = ({ cards, places, practic
 
         <section className="flex flex-col gap-2">
           <h2 className="font-bold">قسمت‌ها</h2>
-          {episodes.length === 0 && <p className="text-sm text-slate-400">هنوز قسمتی نساخته‌ای.</p>}
-          {episodes.map(e => {
+          {list.length === 0 && <p className="text-sm text-slate-400">هنوز قسمتی نساخته‌ای.</p>}
+          {list.map(e => {
             const s = podcastSteps(e, { persian });
             const started = (e.position || 0) > 0;
             return (
               <article key={e.id} className={`${box} p-4 flex flex-col gap-2`}>
                 <p dir="ltr" className="font-en font-bold text-left">{e.title}</p>
                 <p className="text-xs text-slate-400">
-                  {PODCAST_SCENARIOS.find(x => x.id === e.scenario)?.titleFa} · {fa(e.words.length)} واژه · حدود {fa(estimatedMinutes(s))} دقیقه{!e.byAi ? ' · بی هوش مصنوعی' : ''}
+                  {PODCAST_SCENARIOS.find(x => x.id === e.scenario)?.titleFa} · {fa(e.words.length)} واژه · حدود {fa(estimatedMinutes(s))} دقیقه{!e.byAi ? ' · بی هوش مصنوعی' : ''}{files[e.id] ? ' · فایل صوتی آماده' : ''}
                 </p>
                 <p dir="ltr" className="font-en text-xs text-slate-400 text-left">{e.words.map(w => w.word).join(' · ')}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => open(e)} className="min-h-[44px] px-5 rounded-xl bg-brand-600 text-white font-bold">{started ? 'ادامه' : 'پخش'}</button>
-                  {voice === 'ai' && (
-                    preparing?.id === e.id
-                      ? <button type="button" onClick={() => prepareAbort.current?.abort()} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm">آماده‌سازی {fa(preparing.done)} از {fa(preparing.total)} · توقف</button>
-                      : <button type="button" onClick={() => void prepare(e)} disabled={!!preparing} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm disabled:opacity-50">آماده‌سازی صدا برای بی‌اینترنت</button>
+                  <button type="button" onClick={() => void play(e, 'listen')} className="min-h-[44px] px-5 rounded-xl bg-brand-600 text-white font-bold">{started ? 'ادامهٔ گوش دادن' : 'گوش دادن'}</button>
+                  <button type="button" onClick={() => void play(e, 'drive')} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm font-bold inline-flex items-center gap-1.5"><Icon.Headphones size={16} />رانندگی</button>
+                  <button type="button" onClick={() => setReading(r => (r === e.id ? null : e.id))} aria-expanded={reading === e.id} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm">{reading === e.id ? 'بستن متن' : 'متن'}</button>
+                  {voice === 'ai' && !files[e.id] && (
+                    rendering?.id === e.id
+                      ? <button type="button" onClick={() => renderAbort.current?.abort()} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm">ساخت فایل {fa(rendering.done)} از {fa(rendering.total)} · توقف</button>
+                      : <button type="button" onClick={() => void makeFile(e)} disabled={!!rendering} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm disabled:opacity-50">ساخت فایل صوتی</button>
                   )}
-                  <button type="button" onClick={() => { void deleteEpisode(e.id).then(refresh); }} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm">حذف</button>
+                  <button type="button" onClick={() => { void deleteEpisodeAudio(e.id); void onDeleteEpisode(e.id); }} className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm">حذف</button>
                 </div>
+                {reading === e.id && (
+                  <div className="mt-2 border-t border-slate-800 pt-3">
+                    <Transcript sections={transcriptOf(e, s)} current={-1} follow={false} />
+                  </div>
+                )}
               </article>
             );
           })}
