@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { PodcastEpisode } from './podcast';
 import { Flashcard, Deck, StudyLog, UserProfile, UserAchievement, TextDoc, Source, Chapter, ChapterText, Occurrence, KnownWord, SpeechAttempt, PracticeAnswer, SavedThemeExercise, SavedStudyLesson, TextNote } from '../types';
 
 // Small values this browser keeps for itself, such as how far it has synced.
@@ -53,6 +54,9 @@ export class LinguaCardsDB extends Dexie {
   practice!: Table<PracticeAnswer>;
   themeExercises!: Table<SavedThemeExercise>;
   studyLessons!: Table<SavedStudyLesson>;
+  // Word podcast episodes (services/podcast): kept on this device only, like
+  // their sound; not synced.
+  podcastEpisodes!: Table<PodcastEpisode>;
 
   constructor() {
     super('LinguaCardsDB');
@@ -358,6 +362,10 @@ export class LinguaCardsDB extends Dexie {
         practice: 'id, cardId, day, updatedAt',
         themeExercises: 'id, themeName, kind, updatedAt',
         studyLessons: 'id, day, status, updatedAt'
+    });
+    // The word podcast's episodes; every other table stays as it is.
+    (this as any).version(20).stores({
+        podcastEpisodes: 'id, createdAt'
     });
   }
 }

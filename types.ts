@@ -178,6 +178,9 @@ export interface Settings {
     driveRate?: number; // speech speed in driving mode (0.85, 1, 1.15)
     drivePauseSeconds?: number; // silent thinking pause in audio flashcard loop (3, 5, 7)
     driveFlaggedCardIds?: string[]; // cards flagged during driving for post-drive review
+    podcastScenario?: 'story' | 'dialogue' | 'coach' | 'book'; // how the word podcast is told (services/podcast)
+    podcastMinutes?: 15 | 20; // the length of a podcast episode
+    podcastPersian?: boolean; // the card's Persian meaning after each word in the podcast (English only when off)
     updatedAt?: string; // when settings last changed; the newest wins across devices
 }
 

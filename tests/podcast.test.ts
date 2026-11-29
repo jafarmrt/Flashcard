@@ -1,0 +1,118 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildPodcastPartPrompt, estimatedMinutes, generatePodcastEpisode, offlinePodcast, parsePodcastPart,
+  podcastSteps, RECALL_PAUSE_SECONDS, sectionStart, splitSpeech, type PodcastEpisode,
+} from '../services/podcast';
+import type { Flashcard } from '../types';
+
+const NOW = new Date('2026-11-29T08:00:00Z');
+const card = (id: string, front: string, back: string, extra: Partial<Flashcard> = {}): Flashcard => ({
+  id, deckId: 'd', front, back, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z',
+  repetition: 1, easinessFactor: 2.5, interval: 3, stability: 3, dueDate: '2026-11-28T00:00:00Z', ...extra,
+});
+const harbor = card('c1', 'harbor', 'بندر', { sourceSentence: 'The old harbor was quiet at dusk.' });
+const beacon = card('c2', 'beacon', 'چراغ راهنما');
+const words = [harbor, beacon].map(c => ({ cardId: c.id, word: c.front, meaningFa: c.back }));
+
+test('the prompt asks for English only, in spoken style, with the words, their sense and the book sentence', () => {
+  const prompt = buildPodcastPartPrompt({
+    scenario: 'book', part: 0, minutes: 20, level: 'B2',
+    words: [{ word: 'harbor', meaningFa: 'بندر', bookSentence: 'The old harbor was quiet at dusk.' }],
+  });
+  assert.match(prompt, /ENTIRELY in English/);
+  assert.match(prompt, /level B2/);
+  assert.match(prompt, /harbor — sense: بندر/);
+  assert.match(prompt, /The old harbor was quiet at dusk\./);
+  assert.match(prompt, /"title"/, 'the first part names the episode');
+  assert.doesNotMatch(buildPodcastPartPrompt({ scenario: 'story', part: 1, minutes: 15, words: [] }), /"title"/);
+  assert.match(buildPodcastPartPrompt({ scenario: 'dialogue', part: 0, minutes: 15, words: [] }), /A \(the host\) and B/);
+});
+
+test('a reply becomes segments: a recall is a question, a silence, the answer and the word; unknown words and junk are dropped', () => {
+  const parsed = parsePodcastPart({
+    title: '**Night at the Harbor**',
+    segments: [
+      { type: 'say', speaker: 'B', text: 'We came to the *harbor* at night. [music]' },
+      { type: 'word', word: 'Harbor' },
+      { type: 'word', word: 'lighthouse' },
+      { type: 'recall', speaker: 'A', word: 'beacon', question: 'What guides ships at night?', answer: 'A beacon.' },
+      { type: 'dance' }, null,
+    ],
+  }, words, false);
+  assert.equal(parsed?.title, 'Night at the Harbor');
+  assert.deepEqual(parsed?.segments, [
+    { kind: 'say', speaker: 'A', text: 'We came to the harbor at night.' },
+    { kind: 'word', cardId: 'c1' },
+    { kind: 'say', speaker: 'A', text: 'What guides ships at night?' },
+    { kind: 'pause', seconds: RECALL_PAUSE_SECONDS },
+    { kind: 'say', speaker: 'A', text: 'A beacon.' },
+    { kind: 'word', cardId: 'c2' },
+  ]);
+  assert.equal(parsePodcastPart({ segments: [{ type: 'say', speaker: 'B', text: 'Hi' }] }, words, true)?.segments[0].kind === 'say' && (parsePodcastPart({ segments: [{ type: 'say', speaker: 'B', text: 'Hi' }] }, words, true)!.segments[0] as any).speaker, 'B', 'B speaks only in a dialogue');
+  assert.equal(parsePodcastPart({ segments: [{ type: 'word', word: 'harbor' }] }, words, false), null, 'nothing said: no part');
+  assert.equal(parsePodcastPart('not json', words, false), null);
+});
+
+test('an episode is written in three parts, each told what came before; a failed part is left out', async () => {
+  const prompts: string[] = [];
+  let call = 0;
+  const episode = await generatePodcastEpisode({
+    scenario: 'story', minutes: 15, cards: [harbor, beacon], id: 'e1', now: NOW,
+    generate: async prompt => {
+      prompts.push(prompt);
+      call++;
+      if (call === 2) throw new Error('quota');
+      return JSON.stringify({ title: 'Harbor Nights', segments: [{ type: 'say', speaker: 'A', text: `Part ${call} about the harbor.` }, { type: 'word', word: 'harbor' }] });
+    },
+  });
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[2], /Part 1 about the harbor\./, 'the third part hears what the first said');
+  assert.equal(episode?.title, 'Harbor Nights');
+  assert.equal(episode?.byAi, true);
+  assert.deepEqual(episode?.segments.filter(s => s.kind === 'section').map(s => (s as any).title), ['The story', 'Remember and retell']);
+});
+
+test('with no AI the episode is made from the cards, and plays', async () => {
+  const episode = await generatePodcastEpisode({
+    scenario: 'coach', minutes: 15, cards: [harbor, beacon], id: 'e2', now: NOW,
+    generate: async () => { throw new Error('no key'); },
+  });
+  assert.equal(episode?.byAi, false);
+  const steps = podcastSteps(episode!, { persian: false });
+  assert.ok(steps.some(s => s.text === 'You met it in this sentence: The old harbor was quiet at dusk.'));
+  assert.ok(steps.some(s => s.kind === 'pause' && s.ms === RECALL_PAUSE_SECONDS * 1000));
+  assert.equal(offlinePodcast([], undefined).filter(s => s.kind === 'word').length, 0);
+});
+
+test('steps: paragraphs in pieces of whole sentences, a word slowly, its Persian meaning only when it is on', () => {
+  const episode: PodcastEpisode = {
+    id: 'e', title: 't', scenario: 'story', minutes: 15, words, byAi: true, createdAt: '', updatedAt: '',
+    segments: [
+      { kind: 'section', title: 'One' },
+      { kind: 'say', speaker: 'A', text: 'First sentence here. Second one.' },
+      { kind: 'word', cardId: 'c1' },
+      { kind: 'section', title: 'Two' },
+      { kind: 'pause', seconds: 4 },
+      { kind: 'word', cardId: 'gone' },
+    ],
+  };
+  const english = podcastSteps(episode, { persian: false });
+  assert.deepEqual(english.map(s => s.text ?? `(${s.ms})`), ['First sentence here. Second one.', 'harbor', '(4000)']);
+  assert.equal(english[1].slow, true);
+  const withPersian = podcastSteps(episode, { persian: true });
+  assert.deepEqual(withPersian.filter(s => s.lang === 'fa-IR').map(s => s.text), ['بندر']);
+  assert.deepEqual(withPersian.map(s => s.section), [0, 0, 0, 0, 1]);
+
+  assert.deepEqual(splitSpeech('One two three. Four five. Six seven eight nine.', 5), ['One two three. Four five.', 'Six seven eight nine.']);
+  assert.ok(estimatedMinutes(Array.from({ length: 140 }, () => ({ section: 0, kind: 'speak' as const, text: 'word' }))) >= 1);
+});
+
+test('«قبلی» goes to the start of the section, or the one before when already there; «بعدی» to the next', () => {
+  const steps = [0, 0, 1, 1, 1, 2].map(section => ({ section, kind: 'pause' as const, ms: 1 }));
+  assert.equal(sectionStart(steps, 3, -1), 2);
+  assert.equal(sectionStart(steps, 2, -1), 0);
+  assert.equal(sectionStart(steps, 0, -1), 0);
+  assert.equal(sectionStart(steps, 3, 1), 5);
+  assert.equal(sectionStart(steps, 5, 1), 6, 'after the last section: the end');
+});

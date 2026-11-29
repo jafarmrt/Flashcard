@@ -184,6 +184,24 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.28.0 (the user drives a lot and asked for a podcast of their words:
+  scenarios to choose, 15-20 minutes, explanations entirely in English,
+  Persian meanings on a switch): services/podcast.ts (scenarios
+  `PODCAST_SCENARIOS`, words by `pickLessonCards`, three AI parts per
+  episode `SCENARIO_PARTS` / `buildPodcastPartPrompt` /
+  `parsePodcastPart`, `offlinePodcast`, playback `podcastSteps`,
+  `sectionStart`, `guestVoice`); services/podcastStore.ts (Dexie v20
+  table `podcastEpisodes`, local only, not synced, 30 kept);
+  components/podcast/PodcastView.tsx (view `PODCAST`, full screen like
+  driving; uses `useDriveAudio` with `aiVoice` for the second speaker,
+  `useWakeLock`, MediaSession; «نشان» adds to `driveFlaggedCardIds`);
+  Settings `podcastScenario`, `podcastMinutes`, `podcastPersian`;
+  e2e/podcast.spec.ts fakes the AI and speech. 7.27.0: the usage page
+  shows what the account record is made of (syncStore `recordBreakdown`).
+  Next: the user sends that breakdown; then decide on moving studyHistory
+  out of the record. Podcast ideas not built yet: sync episodes, log
+  "heard" words and compare their recall, more scenarios.
+
 - 7.24.1 (stabilization after the review of 2026-11-28, see the plan
   below): sync answers a row whose edit lost on the server
   (server/syncStore `applyChanges` gives it a new rev); `takeIncoming`

@@ -5,7 +5,7 @@ import { UserProfile } from '../../types';
 import { Icon, fa } from '../common/ui';
 
 const DECK_VIEWS: View[] = ['DECKS', 'LIST', 'FORM', 'BULK_ADD'];
-const ME_VIEWS: View[] = ['ME', 'LESSON', 'SETTINGS', 'USAGE', 'CHANGELOG', 'PROFILE', 'STATS', 'PRACTICE', 'DRIVING', 'DIAGNOSTICS'];
+const ME_VIEWS: View[] = ['ME', 'LESSON', 'SETTINGS', 'USAGE', 'CHANGELOG', 'PROFILE', 'STATS', 'PRACTICE', 'DRIVING', 'PODCAST', 'DIAGNOSTICS'];
 const TEXT_VIEWS: View[] = ['TEXTS', 'READER', 'AI_EXTRACT'];
 
 export const SYNC_LABEL: Record<SyncStatus, string> = {
@@ -54,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ view, userProfile, username, s
       <NavLink active={view === 'TODAY'} onClick={() => onNavigate('TODAY')} icon={<Icon.Home size={20} />} label="امروز" />
       <NavLink active={view === 'LESSON'} onClick={() => onNavigate('LESSON')} icon={<Icon.Cards size={20} />} label="جلسهٔ آموزشی" disabled={!hasCards} />
       <NavLink active={view === 'DRIVING'} onClick={() => onNavigate('DRIVING')} icon={<Icon.Headphones size={20} />} label="حالت رانندگی" />
+      <NavLink active={view === 'PODCAST'} onClick={() => onNavigate('PODCAST')} icon={<Icon.Headphones size={20} />} label="پادکست واژه‌ها" disabled={!hasCards} />
       <NavLink active={view === 'PRACTICE'} onClick={() => onNavigate('PRACTICE')} icon={<Icon.Chat size={20} />} label="تمرین و آزمون" disabled={!hasCards} />
       <NavLink active={TEXT_VIEWS.includes(view)} onClick={() => onNavigate('TEXTS')} icon={<Icon.Book size={20} />} label="کتابخانه" />
       <NavLink active={DECK_VIEWS.includes(view)} onClick={() => onNavigate('DECKS')} icon={<Icon.Layers size={20} />} label="واژه‌ها و دسته‌ها" />
