@@ -19,6 +19,7 @@ export const MeView: React.FC<MeViewProps> = ({ userProfile, username, syncStatu
   const links: { view: View; label: string; hint: string; icon: React.ReactNode; disabled?: boolean }[] = [
     { view: 'LESSON', label: 'جلسهٔ آموزشی', hint: 'آموزش ۳۰، ۴۵ یا ۶۰ دقیقه‌ای (مرور، آزمون و تثبیت روزانه)', icon: <Icon.Cards />, disabled: !hasCards },
     { view: 'DRIVING', label: 'حالت رانندگی', hint: 'پیوسته‌خوانی کتاب و مرور شنیداری بی‌نیاز از نگاه', icon: <Icon.Headphones /> },
+    { view: 'PODCAST', label: 'پادکست واژه‌ها', hint: 'قسمت ۱۵ یا ۲۰ دقیقه‌ای از واژه‌های خودت، تمام انگلیسی', icon: <Icon.Headphones />, disabled: !hasCards },
     { view: 'PRACTICE', label: 'تمرین و آزمون', hint: 'آزمون چهارگزینه‌ای، شنیداری و تمرین تلفظ', icon: <Icon.Chat />, disabled: !hasCards },
     { view: 'STATS', label: 'پیشرفت', hint: 'خواندن، واژه‌ها و کارنامهٔ سال', icon: <Icon.Chart /> },
     { view: 'PROFILE', label: 'نمایه', hint: 'نام و معرفی', icon: <Icon.User /> },

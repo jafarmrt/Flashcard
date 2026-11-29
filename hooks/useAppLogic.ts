@@ -52,7 +52,7 @@ import {
 } from '../services/wordThemes';
 
 // Types used within the hook and exported for the App component
-export type View = 'TODAY' | 'ME' | 'LESSON' | 'TEXTS' | 'READER' | 'DRIVING' | 'LIST' | 'FORM' | 'STUDY' | 'STATS' | 'PRACTICE' | 'SETTINGS' | 'DECKS' | 'CHANGELOG' | 'BULK_ADD' | 'PROFILE' | 'AI_EXTRACT' | 'USAGE' | 'DIAGNOSTICS';
+export type View = 'TODAY' | 'ME' | 'LESSON' | 'TEXTS' | 'READER' | 'DRIVING' | 'PODCAST' | 'LIST' | 'FORM' | 'STUDY' | 'STATS' | 'PRACTICE' | 'SETTINGS' | 'DECKS' | 'CHANGELOG' | 'BULK_ADD' | 'PROFILE' | 'AI_EXTRACT' | 'USAGE' | 'DIAGNOSTICS';
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 export type HealthStatus = 'ok' | 'error' | 'checking';
 type FlashcardFormData = Omit<Flashcard, 'id' | 'repetition' | 'easinessFactor' | 'interval' | 'dueDate' | 'deckId' | 'isDeleted' | 'createdAt' | 'updatedAt'>;

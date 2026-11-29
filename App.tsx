@@ -37,6 +37,7 @@ const SCREENS = {
     aiExtract: () => import('./components/AiTextExtractorView'),
     reader: () => import('./components/ChunkReaderView'),
     driving: () => import('./components/driving/DrivingView'),
+    podcast: () => import('./components/podcast/PodcastView'),
     lesson: () => import('./components/lesson/LessonView'),
     usage: () => import('./components/UsageView'),
     diagnostics: () => import('./components/DiagnosticsView'),
@@ -51,6 +52,7 @@ const UsageView = lazy(() => SCREENS.usage().then(m => ({ default: m.UsageView }
 const DiagnosticsView = lazy(() => SCREENS.diagnostics().then(m => ({ default: m.DiagnosticsView })));
 const ReaderScreen = lazy(() => SCREENS.reader().then(m => ({ default: m.ReaderScreen })));
 const DrivingView = lazy(SCREENS.driving);
+const PodcastView = lazy(SCREENS.podcast);
 const LessonView = lazy(SCREENS.lesson);
 const StudyView = lazy(() => SCREENS.study().then(m => ({ default: m.StudyView })));
 const LibraryView = lazy(() => SCREENS.library().then(m => ({ default: m.LibraryView })));
@@ -328,7 +330,19 @@ const App: React.FC = () => {
                     onSaveAudioPosition={handleSaveAudioPosition}
                     onOpenBookChunk={handleOpenBookChunkById}
                     onStudyCards={list => handleStartCustomStudy(list)}
+                    onOpenPodcast={() => handleNavigate('PODCAST')}
                     onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'DRIVING' ? previousViewRef.current : 'TODAY')}
+                />;
+            case 'PODCAST':
+                return <PodcastView
+                    cards={visibleFlashcards}
+                    places={places}
+                    practice={practice}
+                    settings={settings}
+                    aiOptions={aiRequestOptions(settings)}
+                    onUpdateSettings={updateSettings}
+                    onFlagCard={id => updateSettings({ driveFlaggedCardIds: Array.from(new Set([...(settings.driveFlaggedCardIds || []), id])) })}
+                    onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'PODCAST' ? previousViewRef.current : 'TODAY')}
                 />;
             case 'STUDY':
                 return <StudyView
@@ -511,9 +525,9 @@ const App: React.FC = () => {
         );
     }
 
-    const PERSIAN_VIEWS = ['TODAY', 'ME', 'LESSON', 'TEXTS', 'READER', 'DRIVING', 'STUDY', 'SETTINGS', 'USAGE', 'DIAGNOSTICS', 'DECKS', 'LIST', 'FORM', 'BULK_ADD', 'STATS', 'PROFILE', 'PRACTICE', 'AI_EXTRACT', 'CHANGELOG'];
+    const PERSIAN_VIEWS = ['TODAY', 'ME', 'LESSON', 'TEXTS', 'READER', 'DRIVING', 'PODCAST', 'STUDY', 'SETTINGS', 'USAGE', 'DIAGNOSTICS', 'DECKS', 'LIST', 'FORM', 'BULK_ADD', 'STATS', 'PROFILE', 'PRACTICE', 'AI_EXTRACT', 'CHANGELOG'];
     const isStudy = view === 'STUDY';
-    const isDriving = view === 'DRIVING';
+    const isDriving = view === 'DRIVING' || view === 'PODCAST';
     const fullScreen = isStudy || isDriving;
 
     return (

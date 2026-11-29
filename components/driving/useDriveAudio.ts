@@ -27,7 +27,13 @@ export interface UtteranceOptions {
   audioSrc?: string; // a recorded dictionary sound for the word
   slow?: boolean;
   prefetchNext?: string; // the next AI piece, made while this one plays
+  aiVoice?: string; // another of the AI service's voices for this one (the podcast's second speaker)
 }
+
+// The settings with another AI voice in place of the chosen one.
+export const withAiVoice = (settings: Settings, aiVoice?: string): Settings =>
+  !aiVoice ? settings
+    : speechProvider(settings) === 'openrouter' ? { ...settings, orSpeechVoice: aiVoice } : { ...settings, aiSpeechVoice: aiVoice };
 
 // `getConfig` is read at the moment each utterance starts, so a change of
 // rate, voice or settings never recreates the player mid-sentence.
@@ -105,7 +111,8 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
   const playUtterance = useCallback(async (text: string, opts: UtteranceOptions, expectedRun: number): Promise<boolean> => {
     const current = () => runIdRef.current === expectedRun;
     if (!current() || !text.trim()) return false;
-    const { rate, voice, settings } = getConfig();
+    const { rate, voice, settings: chosen } = getConfig();
+    const settings = withAiVoice(chosen, opts.aiVoice);
     const effectiveRate = opts.slow ? Math.max(0.7, rate * 0.85) : rate;
     const ways = utteranceWays({ voice, lang: opts.lang, hasRecording: !!opts.audioSrc, provider: speechProvider(settings) });
 

@@ -78,6 +78,7 @@ export interface DrivingViewProps {
   onOpenBookChunk: (sourceId: string, chapterId: string, chunk: number) => void;
   onStudyCards: (cards: Flashcard[], title: string) => void;
   onExit: () => void;
+  onOpenPodcast?: () => void; // the word podcast (components/podcast/PodcastView)
 }
 
 type DriveMode = 'book' | 'cards';
@@ -112,6 +113,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
   onOpenBookChunk,
   onStudyCards,
   onExit,
+  onOpenPodcast,
 }) => {
   const liveSources = useMemo(
     () =>
@@ -1172,6 +1174,12 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
         <p className="text-sm text-slate-400 leading-relaxed max-w-2xl">
           پخش بی‌نیاز از نگاه به صفحه، همراه با انتخاب فصل و بخش مثل کتاب صوتی، ادامه از همان جمله‌ای که شنیده‌ای و ثبت تک‌لمسی نشان برای بررسی بعد از توقف.
         </p>
+        {onOpenPodcast && (
+          <button type="button" onClick={onOpenPodcast}
+            className="self-start min-h-[48px] px-5 rounded-2xl bg-brand-700 hover:bg-brand-600 text-white font-bold inline-flex items-center gap-2">
+            <Icon.Headphones size={18} />پادکست واژه‌ها: قسمتی ۱۵ یا ۲۰ دقیقه‌ای از واژه‌های خودت
+          </button>
+        )}
 
         {/* Mode Selector */}
         <div

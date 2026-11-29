@@ -9,6 +9,14 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.28.0] - 2026-11-29 - A Podcast of Your Own Words
+- **«پادکست واژه‌ها»:** An episode of 15 or 20 minutes made from your own cards, for listening in the car, entirely in English. The words are the ones closest to being forgotten (words you missed in quizzes, due reviews, a few new ones). Open it from «من» or from driving mode.
+- **Four ways to tell it:** «داستان» (one story with all the words, then word by word, then recall and a retelling), «گفت‌وگوی دو نفره» (a host and a guest talk with the words, explain them and quiz each other; two different voices with Gemini), «مربی واژه» (simple meaning, examples, word partners and a mistake to avoid for each word) and «از کتاب‌های من» (your own book sentences, explained and retold).
+- **Persian only when you want it:** «معنی فارسی بعد از هر واژه» adds your card's Persian meaning after each word; off, the episode is English from start to end.
+- **Remember, not just hear:** Recall questions leave a few seconds of silence to answer in your head before the answer comes.
+- **Hands-free:** Three big buttons (previous section, pause, next section) that the car's buttons also work, the screen kept on, the spot kept where you stopped, and «نشان» to mark a word for after the drive. «آماده‌سازی صدا برای بی‌اینترنت» makes and keeps an episode's AI voice at home, so it plays in the car without the internet.
+- **Without AI:** When no AI service answers, a shorter episode is made from the cards themselves (the word, its definition, your book sentence and a recall pause).
+
 ## [7.27.0] - 2026-11-29 - What Your Account Is Made Of
 - **The size of each part of your account:** «گزارش مصرف» › «حجم داده‌ها» now shows what the account's record on the server is made of: the review history, cards, practice answers, where words appear in your texts and the rest, each with its size, its share, its rows and how many of them are deleted. How the account is stored will be changed by what actually takes the room.
 
