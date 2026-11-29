@@ -91,7 +91,7 @@ const App: React.FC = () => {
         settings, userProfile, autoFixReport,
         // Handlers
         setView, showToast, handleAddCard, handleEditCard, handleDeleteCards, handleSaveCard,
-        handleSaveProfile, handleBulkSaveCards, handleSessionEnd, handleExportCSV, handleImportCSV, handleExportBackup, handleRestoreBackup, handleQuizMiss, practice, handleSavePractice,
+        handleSaveProfile, handleBulkSaveCards, handleSessionEnd, handleExportCSV, handleImportCSV, handleExportBackup, handleRestoreBackup, handleQuizMiss, practice, handleSavePractice, podcastEpisodes, handleSavePodcastEpisode, handleDeletePodcastEpisode, handleSavePodcastPosition,
         handleResetApp, handleDeleteAllCards, handleStudyDeck, handleStartStudySession, setIsStudySetupModalOpen,
         handleNavigate, handleRenameDeck, handleDeleteDeck, handleLogin, handleRegister, handleLogout,
         updateSettings, studyCards,
@@ -338,9 +338,13 @@ const App: React.FC = () => {
                     cards={visibleFlashcards}
                     places={places}
                     practice={practice}
+                    episodes={podcastEpisodes}
                     settings={settings}
                     aiOptions={aiRequestOptions(settings)}
                     onUpdateSettings={updateSettings}
+                    onSaveEpisode={handleSavePodcastEpisode}
+                    onDeleteEpisode={handleDeletePodcastEpisode}
+                    onSavePosition={handleSavePodcastPosition}
                     onFlagCard={id => updateSettings({ driveFlaggedCardIds: Array.from(new Set([...(settings.driveFlaggedCardIds || []), id])) })}
                     onExit={() => setView(previousViewRef.current && previousViewRef.current !== 'PODCAST' ? previousViewRef.current : 'TODAY')}
                 />;

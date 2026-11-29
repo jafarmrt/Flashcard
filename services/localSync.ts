@@ -16,7 +16,7 @@ import { callProxy } from './apiService';
 export const SYNC_DB_TABLES: Record<SyncTable, any> = {
   decks: db.decks, cards: db.flashcards, sources: db.sources, chapters: db.chapters, occurrences: db.occurrences,
   knownWords: db.knownWords, speechAttempts: db.speechAttempts, notes: db.notes, practice: db.practice,
-  themeExercises: db.themeExercises, studyLessons: db.studyLessons,
+  themeExercises: db.themeExercises, studyLessons: db.studyLessons, podcastEpisodes: db.podcastEpisodes,
 };
 
 // This device's synced rows; `settings` are the ones that sync (no keys).
@@ -32,6 +32,7 @@ export const readLocalRows = async (settings?: Record<string, any>): Promise<Loc
   practice: await db.practice.toArray(),
   themeExercises: await db.themeExercises.toArray(),
   studyLessons: await db.studyLessons.toArray(),
+  podcastEpisodes: await db.podcastEpisodes.toArray(),
   logs: await db.studyHistory.toArray(),
   profile: await db.userProfile.get(1),
   achievements: await db.userAchievements.toArray(),

@@ -64,15 +64,15 @@ imports this file, MCP in `.mcp.json`). Keep both MCP lists alike.
 - Comments explain *why*, in plain English, in the style of the existing code.
 - Pure logic goes in `services/*.ts` with tests in `tests/*.test.ts`.
 - Synced tables: decks, cards, sources, chapters, occurrences, knownWords,
-  speechAttempts, notes, practice, themeExercises, studyLessons
-  (services/syncClient.ts SYNC_TABLES and
+  speechAttempts, notes, practice, themeExercises, studyLessons,
+  podcastEpisodes (services/syncClient.ts SYNC_TABLES and
   server/syncStore.ts ROW_TABLES must list the same). A new synced table also
   needs: types.ts, a Dexie version in services/localDBService.ts,
   `readLocalRows` / `SYNC_DB_TABLES` in services/localSync.ts, the
   fingerprint and fetchData in hooks/useAppLogic.ts,
   and syncState.ts; also `BackupData` in services/backup.ts and the fakes
   in tests/backup.test.ts, tests/library.test.ts and tests/syncRunner.test.ts
-  (7.24.0 `studyLessons` is the latest example).
+  (7.29.0 `podcastEpisodes` is the latest example).
 - Every FSRS rating goes through `answerCard` and writes one studyHistory
   row. A screen that rates cards must not rate the same card twice in one
   sitting (7.24.1: a resumed lesson did; `SavedStudyLesson.ratings`).
@@ -184,6 +184,23 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.29.0 (the user asked to read the podcast's script, have it on every
+  device, and listen away from the car with seeking): `podcastEpisodes` is
+  a synced table (types in types.ts; useAppLogic
+  `handleSavePodcastEpisode` / `handleDeletePodcastEpisode` /
+  `handleSavePodcastPosition`, position saved on pause, stop and each new
+  section; services/podcastStore `MAX_EPISODES` 20, `removedEpisode`
+  keeps no script). components/podcast: `useStepPlayer` (steps through
+  useDriveAudio), `DrivePlayer`, `ListenPlayer` (time bar, ±10/+30 s,
+  speed; `FilePlayer` on the episode's WAV, `StepPlayer` with
+  `estimatedDurations` otherwise), `Transcript` (services/podcast
+  `transcriptOf`, tap to jump). services/podcastAudio.ts renders an AI-voice
+  episode to one WAV (`renderEpisodeAudio`, decode + resample to 24 kHz,
+  `joinPcm`; IndexedDB `LinguaPodcastAudio`, 3 kept, key = episode +
+  Persian switch + voices). The device voice cannot be recorded, so no
+  file for it. e2e/podcast.spec.ts covers drive, listen + two devices +
+  delete, and the file.
+
 - 7.28.0 (the user drives a lot and asked for a podcast of their words:
   scenarios to choose, 15-20 minutes, explanations entirely in English,
   Persian meanings on a switch): services/podcast.ts (scenarios
@@ -196,7 +213,7 @@ Do not bring these back without the user asking.
   driving; uses `useDriveAudio` with `aiVoice` for the second speaker,
   `useWakeLock`, MediaSession; «نشان» adds to `driveFlaggedCardIds`);
   Settings `podcastScenario`, `podcastMinutes`, `podcastPersian`;
-  e2e/podcast.spec.ts fakes the AI and speech. 7.27.0: the usage page
+  e2e/podcast.spec.ts fakes the AI and speech (episodes synced since 7.29). 7.27.0: the usage page
   shows what the account record is made of (syncStore `recordBreakdown`).
   Next: the user sends that breakdown; then decide on moving studyHistory
   out of the record. Podcast ideas not built yet: sync episodes, log

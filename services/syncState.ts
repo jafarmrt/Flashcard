@@ -5,7 +5,7 @@
 //     start a new sync every 2 seconds, forever);
 //   - study logs keyed the same way on every device.
 
-import type { Chapter, Deck, Flashcard, KnownWord, Occurrence, PracticeAnswer, SavedStudyLesson, SavedThemeExercise, Source, SpeechAttempt, StudyLog, TextDoc, TextNote, UserAchievement, UserProfile } from '../types';
+import type { PodcastEpisode, Chapter, Deck, Flashcard, KnownWord, Occurrence, PracticeAnswer, SavedStudyLesson, SavedThemeExercise, Source, SpeechAttempt, StudyLog, TextDoc, TextNote, UserAchievement, UserProfile } from '../types';
 
 type Row = { id: string };
 
@@ -21,6 +21,7 @@ export interface SyncSnapshotInput {
   practice?: PracticeAnswer[];
   themeExercises?: SavedThemeExercise[];
   studyLessons?: SavedStudyLesson[];
+  podcastEpisodes?: PodcastEpisode[];
   profile: UserProfile | null | undefined;
   achievements: UserAchievement[];
   settingsUpdatedAt?: string;
@@ -29,7 +30,7 @@ export interface SyncSnapshotInput {
 // What identifies one version of a row. Every edit of a card, source,
 // chapter, occurrence, known word or spoken try stamps updatedAt; decks older than
 // updatedAt also count their name and deletion.
-type Dated = Flashcard | TextDoc | Source | Chapter | Occurrence | KnownWord | SpeechAttempt | TextNote | PracticeAnswer | SavedThemeExercise | SavedStudyLesson;
+type Dated = Flashcard | TextDoc | Source | Chapter | Occurrence | KnownWord | SpeechAttempt | TextNote | PracticeAnswer | SavedThemeExercise | SavedStudyLesson | PodcastEpisode;
 export const cardStamp = (c: Dated) => `${c.updatedAt || ''}|${c.isDeleted ? 1 : 0}`;
 export const deckStamp = (d: Deck) => `${d.updatedAt || ''}|${d.name}|${d.isDeleted ? 1 : 0}`;
 export const profileStamp = (p: UserProfile | null | undefined) => (p ? JSON.stringify(p) : '');
@@ -49,6 +50,7 @@ export const syncFingerprint = (s: SyncSnapshotInput): string => [
   stampAll(s.practice || [], cardStamp),
   stampAll(s.themeExercises || [], cardStamp),
   stampAll(s.studyLessons || [], cardStamp),
+  stampAll(s.podcastEpisodes || [], cardStamp),
   profileStamp(s.profile),
   s.achievements.map(a => a.achievementId).sort().join(','),
   s.settingsUpdatedAt || '',

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { PodcastEpisode } from './podcast';
+import type { PodcastEpisode } from '../types';
 import { Flashcard, Deck, StudyLog, UserProfile, UserAchievement, TextDoc, Source, Chapter, ChapterText, Occurrence, KnownWord, SpeechAttempt, PracticeAnswer, SavedThemeExercise, SavedStudyLesson, TextNote } from '../types';
 
 // Small values this browser keeps for itself, such as how far it has synced.

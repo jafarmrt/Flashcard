@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Flashcard, Deck, Settings, StudySessionOptions, UserProfile, UserAchievement, ExtractedWordCard, StudyLog, Source, Chapter, ChapterText, Occurrence, KnownWord, PracticeAnswer, SavedThemeExercise, SavedStudyLesson, LessonDuration, PerformanceRating, SpeechAttempt, TextNote } from '../types';
+import { Flashcard, Deck, Settings, StudySessionOptions, UserProfile, UserAchievement, ExtractedWordCard, StudyLog, Source, Chapter, ChapterText, Occurrence, KnownWord, PracticeAnswer, SavedThemeExercise, SavedStudyLesson, PodcastEpisode, LessonDuration, PerformanceRating, SpeechAttempt, TextNote } from '../types';
 import { clearAccountData, db } from '../services/localDBService';
 import { belongsToAnother, localOwner, OWNER_KEY } from '../services/localOwner';
 import { APP_VERSION, RELEASES } from '../services/appVersion';
@@ -22,6 +22,7 @@ import {
   isNetworkError, pendingChapterTexts, prefetchChapterTexts as runPrefetchChapters, runAccountSync,
 } from '../services/syncRunner';
 import { deviceSyncDeps, readLocalRows, SYNC_DB_TABLES } from '../services/localSync';
+import { MAX_EPISODES, olderThanKept, removedEpisode } from '../services/podcastStore';
 import { answerCard, isDue, isNewCard } from '../services/srsService';
 import { applyIncomingSettings, toSyncedSettings } from '../services/settingsSync';
 import { applyServerKeys, localKeyEntries, markKeyChanges, withoutKeys } from '../services/keySync';
@@ -188,6 +189,7 @@ export const useAppLogic = () => {
   const [practice, setPractice] = useState<PracticeAnswer[]>([]);
   const [themeExercises, setThemeExercises] = useState<SavedThemeExercise[]>([]);
   const [studyLessons, setStudyLessons] = useState<SavedStudyLesson[]>([]);
+  const [podcastEpisodes, setPodcastEpisodes] = useState<PodcastEpisode[]>([]);
   const [pendingLessonDuration, setPendingLessonDuration] = useState<LessonDuration | null>(null);
   const [notes, setNotes] = useState<TextNote[]>([]);
   // A section just finished: its cards, offered for a short review.
@@ -329,6 +331,7 @@ export const useAppLogic = () => {
     const allPractice = await db.practice.toArray();
     const allThemeExercises = await db.themeExercises.toArray();
     const allStudyLessons = await db.studyLessons.toArray();
+    const allPodcastEpisodes = await db.podcastEpisodes.toArray();
     setSources(allSources);
     setChapters(allChapters);
     setOccurrences(allOccurrences);
@@ -338,6 +341,7 @@ export const useAppLogic = () => {
     setPractice(allPractice);
     setThemeExercises(allThemeExercises);
     setStudyLessons(allStudyLessons);
+    setPodcastEpisodes(allPodcastEpisodes);
     setFlashcards(allCards);
     setDecks(allDecks);
     setEarnedAchievements(allAchievements);
@@ -355,7 +359,7 @@ export const useAppLogic = () => {
     
     return {
       cards: allCards, decks: allDecks, sources: allSources, chapters: allChapters, occurrences: allOccurrences,
-      knownWords: allKnown, speechAttempts: allSpeech, notes: allNotes, practice: allPractice, themeExercises: allThemeExercises, studyLessons: allStudyLessons, logs: allLogs, profile, achievements: allAchievements,
+      knownWords: allKnown, speechAttempts: allSpeech, notes: allNotes, practice: allPractice, themeExercises: allThemeExercises, studyLessons: allStudyLessons, podcastEpisodes: allPodcastEpisodes, logs: allLogs, profile, achievements: allAchievements,
     };
   };
   
@@ -389,7 +393,7 @@ export const useAppLogic = () => {
   const rememberSynced = (fresh: Awaited<ReturnType<typeof fetchData>>) => {
     lastSyncedFingerprint.current = syncFingerprint({
       cards: fresh.cards, decks: fresh.decks, sources: fresh.sources, chapters: fresh.chapters, occurrences: fresh.occurrences,
-      knownWords: fresh.knownWords, speechAttempts: fresh.speechAttempts, notes: fresh.notes, practice: fresh.practice, themeExercises: fresh.themeExercises, studyLessons: fresh.studyLessons, profile: fresh.profile, achievements: fresh.achievements, settingsUpdatedAt: readSavedSettings().updatedAt,
+      knownWords: fresh.knownWords, speechAttempts: fresh.speechAttempts, notes: fresh.notes, practice: fresh.practice, themeExercises: fresh.themeExercises, studyLessons: fresh.studyLessons, podcastEpisodes: fresh.podcastEpisodes, profile: fresh.profile, achievements: fresh.achievements, settingsUpdatedAt: readSavedSettings().updatedAt,
     });
   };
 
@@ -611,13 +615,13 @@ export const useAppLogic = () => {
     }
 
     const fingerprint = syncFingerprint({
-        cards: flashcards, decks, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, profile: userProfile, achievements: earnedAchievements, settingsUpdatedAt: settings.updatedAt,
+        cards: flashcards, decks, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, podcastEpisodes, profile: userProfile, achievements: earnedAchievements, settingsUpdatedAt: settings.updatedAt,
     });
     if (fingerprint === lastSyncedFingerprint.current) return;
 
     const handler = setTimeout(() => latest.current.handleSync(), 2000);
     return () => clearTimeout(handler);
-  }, [flashcards, decks, userProfile, earnedAchievements, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, isLoggedIn, autoFixProgress, settings.updatedAt]);
+  }, [flashcards, decks, userProfile, earnedAchievements, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, podcastEpisodes, isLoggedIn, autoFixProgress, settings.updatedAt]);
 
 
   const updateSettings = (changes: Partial<Settings>) => {
@@ -868,7 +872,7 @@ export const useAppLogic = () => {
     const local = await readLocal();
     return {
       decks: local.decks, cards: local.cards, sources: local.sources, chapters: local.chapters, occurrences: local.occurrences,
-      knownWords: local.knownWords, speechAttempts: local.speechAttempts, notes: local.notes || [], practice: local.practice || [], themeExercises: local.themeExercises || [], studyLessons: local.studyLessons || [], studyHistory: local.logs,
+      knownWords: local.knownWords, speechAttempts: local.speechAttempts, notes: local.notes || [], practice: local.practice || [], themeExercises: local.themeExercises || [], studyLessons: local.studyLessons || [], podcastEpisodes: local.podcastEpisodes || [], studyHistory: local.logs,
       chapterTexts: await db.chapterTexts.toArray(),
     };
   };
@@ -921,6 +925,7 @@ export const useAppLogic = () => {
       c.chapters && `${fa(c.chapters)} فصل`, c.notes && `${fa(c.notes)} یادداشت`, c.knownWords && `${fa(c.knownWords)} واژهٔ «بلدم»`,
       c.themeExercises && `${fa(c.themeExercises)} تمرین موضوعی`,
       c.studyLessons && `${fa(c.studyLessons)} جلسهٔ آموزشی`,
+      c.podcastEpisodes && `${fa(c.podcastEpisodes)} قسمت پادکست`,
       c.studyHistory && `${fa(c.studyHistory)} مرور ثبت‌شده`,
     ].filter(Boolean).join('، ');
     if (!window.confirm(`از این پشتیبان برمی‌گردد: ${parts || 'متن فصل‌ها'}.\nچیزی پاک یا جایگزین نمی‌شود. ادامه؟`)) return;
@@ -1546,6 +1551,39 @@ export const useAppLogic = () => {
     setStudyLessons(prev => prev.map(l => (l.id === row.id ? row : l)));
   };
 
+  // Word podcast episodes: synced like the lessons, so an episode made on one
+  // device is read and heard on the others. Only the newest MAX_EPISODES
+  // stay; an episode removed (by hand or as an old one) keeps no script, so
+  // what it leaves in the account is a few bytes.
+  const savePodcastRows = async (rows: PodcastEpisode[]) => {
+    if (rows.length === 0) return;
+    await db.podcastEpisodes.bulkPut(rows);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    setPodcastEpisodes(prev => [...prev.filter(e => !byId.has(e.id)), ...rows]);
+  };
+
+  const handleSavePodcastEpisode = async (episode: PodcastEpisode) => {
+    const nowIso = new Date().toISOString();
+    const live = (await db.podcastEpisodes.toArray()).filter(e => !e.isDeleted && e.id !== episode.id);
+    const dropped = olderThanKept([{ ...episode, updatedAt: nowIso }, ...live], MAX_EPISODES).map(e => removedEpisode(e, nowIso));
+    await savePodcastRows([{ ...episode, updatedAt: nowIso }, ...dropped]);
+  };
+
+  const handleDeletePodcastEpisode = async (id: string) => {
+    const stored = await db.podcastEpisodes.get(id);
+    if (!stored || stored.isDeleted) return;
+    await savePodcastRows([removedEpisode(stored, new Date().toISOString())]);
+  };
+
+  // Where listening stopped, for every device: saved on pause, stop and each
+  // new section only (each save is a sync).
+  const handleSavePodcastPosition = async (id: string, position: number) => {
+    const stored = await db.podcastEpisodes.get(id);
+    if (!stored || stored.isDeleted || stored.position === position) return;
+    const nowIso = new Date().toISOString();
+    await savePodcastRows([{ ...stored, position, playedAt: nowIso, updatedAt: nowIso }]);
+  };
+
   // Records a card review rating inside a timed Study Lesson, updating its
   // real FSRS schedule and appending to `studyHistory` just like `StudyView`.
   const handleRateCardInLesson = async (
@@ -2141,6 +2179,7 @@ export const useAppLogic = () => {
       handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
       themeExercises, handleSaveThemeExercise, handleDeleteThemeExercise,
       studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson, handleRateCardInLesson,
+      podcastEpisodes, handleSavePodcastEpisode, handleDeletePodcastEpisode, handleSavePodcastPosition,
       pendingLessonDuration, clearPendingLessonDuration: () => setPendingLessonDuration(null), handleOpenLessonDuration,
       handleCreateTheme, handleRenameTheme, handleDeleteTheme, handleUpdateThemeMembers, handleApplyBatchThemes,
   };

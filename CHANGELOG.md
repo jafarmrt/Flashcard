@@ -9,6 +9,12 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.29.0] - 2026-11-29 - Read It, Seek It, Everywhere
+- **The script on screen:** «متن» shows an episode's whole script, section by section; while listening, the line being heard is marked and kept in view, and a tap on any line plays from there.
+- **Listening, not only driving:** «گوش دادن» opens a player for anywhere but the wheel: a bar to go to any moment, ten seconds back, ten or thirty seconds on, and the speed (۰٫۷۵ to ۱٫۵). «رانندگی» keeps the dark screen with three big buttons. Headphones and the car's buttons can go back and forward ten seconds.
+- **One sound file:** With the AI voice, «ساخت فایل صوتی» makes the whole episode one file on the device. Every second can then be reached exactly, it plays without the internet, and «ذخیرهٔ فایل» saves it to listen in any player. (The device's own voice cannot be recorded: with it the times are estimated and a jump starts the sentence it lands in.)
+- **On every device:** Episodes, their scripts and where you stopped listening now sync between your devices; an episode deleted on one is gone on the others and leaves nothing of its script in your account. The newest 20 are kept.
+
 ## [7.28.0] - 2026-11-29 - A Podcast of Your Own Words
 - **«پادکست واژه‌ها»:** An episode of 15 or 20 minutes made from your own cards, for listening in the car, entirely in English. The words are the ones closest to being forgotten (words you missed in quizzes, due reviews, a few new ones). Open it from «من» or from driving mode.
 - **Four ways to tell it:** «داستان» (one story with all the words, then word by word, then recall and a retelling), «گفت‌وگوی دو نفره» (a host and a guest talk with the words, explain them and quiz each other; two different voices with Gemini), «مربی واژه» (simple meaning, examples, word partners and a mistake to avoid for each word) and «از کتاب‌های من» (your own book sentences, explained and retold).
