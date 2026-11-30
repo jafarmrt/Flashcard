@@ -281,7 +281,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
         if (!alive) return;
         setTotalCachedPieces(deviceCache.pieces);
         const raw = chapterText.chunks[targetChunk] || '';
-        const pieces = sectionPiecesForVoice(readerSection(raw), 'ai').map(p => p.text);
+        const pieces = sectionPiecesForVoice(readerSection(raw), 'ai', activeSpeechVoice);
         const cached = await countCachedSpeechForSettings(pieces, settings);
         if (!alive) return;
         setSectionCacheStats({ cached, total: pieces.length });
@@ -312,16 +312,16 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
     prefetchAbortRef.current = controller;
     try {
       const chapterText = await loadChapterText(targetChapter.id);
-      const texts: string[] = [];
+      const piecesToSave: Piece[] = [];
       if (scope === 'section') {
         const raw = chapterText.chunks[targetChunk] || '';
-        texts.push(...sectionPiecesForVoice(readerSection(raw), 'ai').map(p => p.text));
+        piecesToSave.push(...sectionPiecesForVoice(readerSection(raw), 'ai', activeSpeechVoice));
       } else {
         for (const raw of chapterText.chunks) {
-          texts.push(...sectionPiecesForVoice(readerSection(raw || ''), 'ai').map(p => p.text));
+          piecesToSave.push(...sectionPiecesForVoice(readerSection(raw || ''), 'ai', activeSpeechVoice));
         }
       }
-      if (texts.length === 0) {
+      if (piecesToSave.length === 0) {
         setPrefetchFeedback('متنی برای تولید صدا در این بخش نیست.');
         return;
       }
@@ -329,9 +329,9 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
         scope === 'section'
           ? `بخش ${fa(targetChunk + 1)}`
           : `فصل «${targetChapter.title}»`;
-      setPrefetchProgress({ done: 0, total: texts.length, label });
+      setPrefetchProgress({ done: 0, total: piecesToSave.length, label });
       const res = await prefetchSpeechTexts(
-        texts,
+        piecesToSave,
         settings,
         (done, total) => setPrefetchProgress({ done, total, label }),
         controller.signal,
@@ -479,7 +479,11 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
       const chapterText = await latestRef.current.loadChapterText(chapterId);
       const raw = chapterText.chunks[chunk] || '';
       const parsed = readerSection(raw);
-      return sectionPiecesForVoice(parsed, latestRef.current.voice);
+      return sectionPiecesForVoice(
+        parsed,
+        latestRef.current.voice,
+        speechVoice(latestRef.current.settings),
+      );
     } finally {
       setLoadingBook(false);
     }
@@ -573,11 +577,16 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
 
     const expectedRun = ++runIdRef.current;
     const currentPiece = bookPieces[pieceIndex];
-    const nextPieceText = bookPieces[pieceIndex + 1]?.text;
+    const nextPiece = bookPieces[pieceIndex + 1];
 
     playUtterance(
       currentPiece.text,
-      { lang: 'en-US', prefetchNext: nextPieceText },
+      {
+        lang: 'en-US',
+        directed: currentPiece.directed,
+        prefetchNext: nextPiece?.text,
+        prefetchNextDirected: nextPiece?.directed,
+      },
       expectedRun,
     ).then(ok => {
       if (!ok || runIdRef.current !== expectedRun) return;
@@ -846,11 +855,14 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
     if (mode === 'book') {
       const piece = bookPieces[pieceIndex] || bookPieces[bookPieces.length - 1];
       if (!selectedSource || !bookChapterId || !piece) return;
+      const cleanQuote = (piece.directed ? piece.directed.fallbackText : piece.text).trim()
+        || piece.displayText
+        || piece.text;
       const already = drivingBookmarksOf(notes).some(
         n =>
           n.chapterId === bookChapterId &&
           n.chunk === bookChunk &&
-          n.quote.trim() === piece.text.trim(),
+          n.quote.trim() === cleanQuote.trim(),
       );
       if (!already) {
         const note = newNote({
@@ -860,7 +872,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
           kind: 'comment',
           from: piece.from,
           to: piece.to,
-          quote: piece.text,
+          quote: cleanQuote,
           text: 'نشان رانندگی',
           by: DRIVE_NOTE_BY,
         });
@@ -1069,7 +1081,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
                   dir="ltr"
                   className="font-read text-2xl sm:text-3xl lg:text-4xl leading-relaxed text-slate-50 max-w-3xl"
                 >
-                  {currentPiece.text}
+                  {currentPiece.displayText || currentPiece.text}
                 </p>
               )}
             </>

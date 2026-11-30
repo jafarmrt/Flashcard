@@ -3,6 +3,7 @@
 // so each section can be analysed on its own (AI prompt size, free API limits).
 
 import { isFormOf, termPattern, tokensOf } from './lemma.js';
+import { cleanProseForExtraction } from './scriptText.js';
 
 export const DEFAULT_CHUNK_WORDS = 300;
 // How full a section must be before it ends early at a paragraph's end.
@@ -122,7 +123,8 @@ export const findSentence = (text: string, term: string): string | undefined => 
     }
     return true;
   };
-  for (const paragraph of text.split(/\n\s*\n/)) {
+  const clean = cleanProseForExtraction(text);
+  for (const paragraph of clean.split(/\n\s*\n/)) {
     for (const sentence of splitSentences(paragraph.replace(/\s*\n\s*/g, ' '))) {
       const tokens = tokensOf(sentence);
       for (let start = 0; start < tokens.length; start++) {

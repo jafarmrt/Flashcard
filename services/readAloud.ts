@@ -7,14 +7,23 @@
 // plays; when it fails, the device voice carries on from the same piece.
 
 import type { ReaderSection } from './readerText.js';
+import {
+  buildAnnotatedParagraphPieces,
+  DEFAULT_NARRATOR_VOICE,
+  directedSignature,
+  type DirectedPiecePayload,
+} from './scriptText.js';
 
+export type { DirectedPiecePayload };
 export type ReadAloudVoice = 'device' | 'ai';
 
 export interface Piece {
   text: string;
+  displayText?: string;
   from: number; // first and last word, as numbered in the section
   to: number;
   paragraph: number;
+  directed?: DirectedPiecePayload;
 }
 
 // A sentence with no full stop for this many words (a list, a PDF extract)
@@ -26,18 +35,47 @@ export const LONGEST_SENTENCE = 40;
 export const AI_PIECE_WORDS = 90;
 export const AI_FIRST_PIECE_WORDS = 35;
 
-export const sectionPiecesForVoice = (section: ReaderSection, voice: ReadAloudVoice): Piece[] =>
-  voice === 'ai' ? piecesOf(section, AI_PIECE_WORDS, AI_FIRST_PIECE_WORDS) : piecesOf(section);
+export const sectionPiecesForVoice = (
+  section: ReaderSection,
+  voice: ReadAloudVoice,
+  narratorVoice: string = DEFAULT_NARRATOR_VOICE,
+): Piece[] =>
+  voice === 'ai'
+    ? piecesOf(section, AI_PIECE_WORDS, AI_FIRST_PIECE_WORDS, narratorVoice)
+    : piecesOf(section, 0, 0, narratorVoice);
 
 // Whole sentences of one paragraph, up to `maxWords` a piece. The first piece
 // can be shorter, so the first AI audio is ready sooner. maxWords 0: one
 // sentence a piece. A sentence longer than that (or LONGEST_SENTENCE with
 // maxWords 0) is cut between words, so no piece is ever longer.
-export const piecesOf = (section: ReaderSection, maxWords = 0, firstMaxWords = maxWords): Piece[] => {
+// Paragraphs with screenplay speaker tags or stage cues are parsed into clean
+// multi-character turns instead of reading raw brackets aloud.
+export const piecesOf = (
+  section: ReaderSection,
+  maxWords = 0,
+  firstMaxWords = maxWords,
+  narratorVoice: string = DEFAULT_NARRATOR_VOICE,
+): Piece[] => {
   const out: Piece[] = [];
   const cut = maxWords > 0 ? maxWords : LONGEST_SENTENCE;
   section.paragraphs.forEach((p, paragraph) => {
     if (p.words.length === 0) return;
+    const pSpans = section.scriptSpans?.filter(s => s.end > p.start && s.start < p.end);
+    if (pSpans && pSpans.length > 0) {
+      out.push(
+        ...buildAnnotatedParagraphPieces(
+          section,
+          paragraph,
+          pSpans,
+          maxWords,
+          firstMaxWords,
+          out.length,
+          narratorVoice,
+          LONGEST_SENTENCE,
+        ),
+      );
+      return;
+    }
     // The paragraph's sentences, long ones cut into parts.
     const parts: { start: number; end: number; from: number; to: number }[] = [];
     for (let s = p.words[0].sentence; s <= p.words[p.words.length - 1].sentence; s++) {
@@ -98,7 +136,7 @@ export interface AudioLike {
 export interface PlayerDeps {
   speak(text: string, onEnd: () => void, onError: () => void): void;
   stopSpeaking(): void;
-  synthesize(text: string): Promise<string>; // a URL the audio can play
+  synthesize(text: string, piece?: Piece): Promise<string>; // a URL the audio can play
   revoke(url: string): void;
   newAudio(): AudioLike;
   audioRate?(): number; // the AI voice's speed, 1 by default
@@ -111,8 +149,11 @@ export interface PlayerDeps {
 // let the same audio element play the AI pieces that arrive later.
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
 
+const asPiece = (item: string | Piece): Piece =>
+  typeof item === 'string' ? { text: item, from: 0, to: 0, paragraph: 0 } : item;
+
 export class ReadAloudPlayer {
-  private pieces: string[] = [];
+  private pieces: Piece[] = [];
   private index = 0;
   private status: PlayerStatus = 'idle';
   private voice: ReadAloudVoice;
@@ -143,8 +184,13 @@ export class ReadAloudPlayer {
   // The text to read, in the preferred voice. Without `keepAt` (another
   // section) reading starts over; with it (the same text in another voice,
   // cut into other pieces) it goes on from that piece, playing if it was.
-  setPieces(pieces: string[], keepAt?: number): void {
-    const same = pieces.length === this.pieces.length && pieces.every((p, i) => p === this.pieces[i]);
+  setPieces(rawPieces: readonly (string | Piece)[], keepAt?: number): void {
+    const pieces = rawPieces.map(asPiece);
+    const same = pieces.length === this.pieces.length && pieces.every(
+      (p, i) =>
+        p.text === this.pieces[i].text &&
+        directedSignature(p.directed) === directedSignature(this.pieces[i].directed),
+    );
     if (same && this.voice === this.preferred) return;
     // The same pieces (a space typed after the text): the place is kept.
     if (same && keepAt === undefined && this.status !== 'idle') keepAt = this.index;
@@ -245,7 +291,8 @@ export class ReadAloudPlayer {
     if (tag !== this.cacheTag) { this.clearCache(); this.cacheTag = tag; }
     const cached = this.cache.get(i);
     if (cached) return cached;
-    const p: Promise<string> = this.deps.synthesize(this.pieces[i]).then(url => {
+    const piece = this.pieces[i];
+    const p: Promise<string> = this.deps.synthesize(piece.text, piece).then(url => {
       // The text changed, or the view closed, while it was coming.
       if (this.cache.get(i) !== p) { this.deps.revoke(url); throw new Error('no longer needed'); }
       this.urls.push(url);
@@ -279,9 +326,15 @@ export class ReadAloudPlayer {
     this.index = i;
     const run = this.run;
     if (this.voice === 'device') {
+      const piece = this.pieces[i];
+      const spoken = (piece.directed ? piece.directed.fallbackText : piece.text).trim();
+      if (!spoken || spoken === '…') {
+        this.playFrom(i + 1);
+        return;
+      }
       this.status = 'playing';
       this.emit();
-      this.deps.speak(this.pieces[i], () => { if (run === this.run) this.playFrom(i + 1); }, () => {
+      this.deps.speak(spoken, () => { if (run === this.run) this.playFrom(i + 1); }, () => {
         if (run !== this.run) return;
         this.status = 'paused';
         this.emit();

@@ -11,6 +11,7 @@
 
 import type { Chapter, Flashcard, Settings, Source, TextNote } from '../types';
 import { speechProvider } from './aiSpeech';
+import { cleanProseForExtraction } from './scriptText';
 
 export const DRIVE_NOTE_BY = 'drive';
 
@@ -318,7 +319,7 @@ export const bookmarkCandidateWords = (
     if (key && !cardByTerm.has(key)) cardByTerm.set(key, c);
   }
 
-  const matches = quote.match(LATIN_WORD) || [];
+  const matches = cleanProseForExtraction(quote).match(LATIN_WORD) || [];
   const seen = new Set<string>();
   const out: BookmarkWordCandidate[] = [];
 

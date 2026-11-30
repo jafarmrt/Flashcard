@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { Settings } from '../../types';
-import type { ReadAloudVoice } from '../../services/readAloud';
+import type { DirectedPiecePayload, ReadAloudVoice } from '../../services/readAloud';
 import { aiSpeechWithMeta, speechProvider } from '../../services/aiSpeech';
 import { utteranceWays } from '../../services/drivingMode';
 import { isSpeechSupported, speakText, stopSpeech } from '../../services/ttsService';
@@ -26,7 +26,9 @@ export interface UtteranceOptions {
   lang: 'en-US' | 'fa-IR';
   audioSrc?: string; // a recorded dictionary sound for the word
   slow?: boolean;
+  directed?: DirectedPiecePayload;
   prefetchNext?: string; // the next AI piece, made while this one plays
+  prefetchNextDirected?: DirectedPiecePayload;
   aiVoice?: string; // another of the AI service's voices for this one (the podcast's second speaker)
 }
 
@@ -110,7 +112,7 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
   // when it finished and `expectedRun` is still the current run.
   const playUtterance = useCallback(async (text: string, opts: UtteranceOptions, expectedRun: number): Promise<boolean> => {
     const current = () => runIdRef.current === expectedRun;
-    if (!current() || !text.trim()) return false;
+    if (!current() || (!text.trim() && !opts.directed)) return false;
     const { rate, voice, settings: chosen } = getConfig();
     const settings = withAiVoice(chosen, opts.aiVoice);
     const effectiveRate = opts.slow ? Math.max(0.7, rate * 0.85) : rate;
@@ -126,10 +128,12 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
       if (way === 'ai') {
         try {
           // aiSpeechWithMeta keeps every clip on the device (services/speechCache).
-          const { blob, fromCache } = await aiSpeechWithMeta(text, settings);
+          const { blob, fromCache } = await aiSpeechWithMeta(text, settings, false, opts.directed);
           if (!current()) return false;
           onFromCache(fromCache);
-          if (opts.prefetchNext?.trim()) aiSpeechWithMeta(opts.prefetchNext, settings).catch(() => undefined);
+          if (opts.prefetchNext?.trim() || opts.prefetchNextDirected) {
+            aiSpeechWithMeta(opts.prefetchNext || '…', settings, false, opts.prefetchNextDirected).catch(() => undefined);
+          }
           // The piece before has ended or been cut off; keeping its URL kept
           // its sound in memory for the whole drive (over 150 MB in an hour).
           revokeUrls();
@@ -141,6 +145,8 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
         continue;
       }
       onFromCache(false);
+      const deviceText = (opts.directed ? opts.directed.fallbackText : text).trim();
+      if (!deviceText || deviceText === '…') return current();
       if (!isSpeechSupported()) {
         await new Promise<void>(r => setTimeout(r, 1200));
         return current();
@@ -152,7 +158,7 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
           settled = true;
           resolve(current());
         };
-        speakText(text, { lang: opts.lang, rate: effectiveRate, onEnd: done, onError: done });
+        speakText(deviceText, { lang: opts.lang, rate: effectiveRate, onEnd: done, onError: done });
       });
     }
     return false;

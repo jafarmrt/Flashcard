@@ -41,7 +41,8 @@ export const useReadAloud = ({ pieces, textKey, voice, settings, rate = 0.95, ai
         next();
       },
       stopSpeaking: () => { speechRun.current++; stopSpeech(); },
-      synthesize: async text => URL.createObjectURL(await aiSpeech(text, latest.current.settings)),
+      synthesize: async (text, piece) =>
+        URL.createObjectURL(await aiSpeech(text, latest.current.settings, false, piece?.directed)),
       revoke: url => URL.revokeObjectURL(url),
       newAudio: () => new Audio() as unknown as AudioLike,
       audioRate: () => latest.current.aiRate,
@@ -60,7 +61,7 @@ export const useReadAloud = ({ pieces, textKey, voice, settings, rate = 0.95, ai
     const { status, index } = pl.state;
     const word = prev && prev.textKey === textKey && status !== 'idle' ? prev.pieces[index]?.from : undefined;
     pl.setPreferred(voice);
-    pl.setPieces(pieces.map(p => p.text), word === undefined ? undefined : pieceAt(pieces, word));
+    pl.setPieces(pieces, word === undefined ? undefined : pieceAt(pieces, word));
   }, [pieces, textKey, voice]);
   useEffect(() => () => player.current?.dispose(), []);
 

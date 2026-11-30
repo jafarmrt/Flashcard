@@ -5,7 +5,10 @@
 // account" for "take into account"), and a sentence can be picked whole.
 
 import { isFormOf, termPattern } from './lemma.js';
+import { cleanProseSentence, parseScriptSpans, type ScriptSpan } from './scriptText.js';
 import { splitSentences } from './textChunker.js';
+
+export type { ScriptSpan };
 
 export interface ReaderWord {
   i: number; // index over the whole section
@@ -26,6 +29,8 @@ export interface ReaderSection {
   paragraphs: ReaderParagraph[];
   words: ReaderWord[];
   sentences: { start: number; end: number; first: number; last: number }[]; // first/last: word indexes
+  scriptSpans?: ScriptSpan[];
+  nonProseWords?: Set<number>;
 }
 
 const WORD = /\p{Script=Latin}+(?:['’-]\p{Script=Latin}+)*/gu;
@@ -33,16 +38,34 @@ const WORD = /\p{Script=Latin}+(?:['’-]\p{Script=Latin}+)*/gu;
 // A title or short form the sentence splitter takes for a sentence end.
 const ABBREVIATION = /\b(?:Mr|Mrs|Ms|Dr|St|Prof|Sr|Jr|Capt|Col|Gen|Lt|Rev|Mt|vs|etc|e\.g|i\.e)\.$/i;
 
-// Sentences of one paragraph as offsets in it.
-const sentenceSpans = (paragraph: string): { start: number; end: number }[] => {
-  const spans = rawSentenceSpans(paragraph);
+// Sentences of one slice as offsets in it.
+const sliceSentenceSpans = (slice: string): { start: number; end: number }[] => {
+  const spans = rawSentenceSpans(slice);
   const merged: { start: number; end: number }[] = [];
   for (const span of spans) {
     const prev = merged[merged.length - 1];
-    if (prev && ABBREVIATION.test(paragraph.slice(prev.start, prev.end))) prev.end = span.end;
+    if (prev && ABBREVIATION.test(slice.slice(prev.start, prev.end))) prev.end = span.end;
     else merged.push({ ...span });
   }
   return merged;
+};
+
+// Sentences of one paragraph as offsets in it, breaking cleanly before any
+// inline speaker tag (`stabilize him.[ DANIEL / TROY]:`) even without a space.
+const sentenceSpans = (paragraph: string, speakerOffsets: number[] = []): { start: number; end: number }[] => {
+  if (speakerOffsets.length === 0) return sliceSentenceSpans(paragraph);
+  const cuts = [0, ...speakerOffsets.filter(n => n > 0 && n < paragraph.length), paragraph.length];
+  const out: { start: number; end: number }[] = [];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const segStart = cuts[i];
+    const segEnd = cuts[i + 1];
+    const sub = paragraph.slice(segStart, segEnd);
+    if (!sub.trim()) continue;
+    for (const sp of sliceSentenceSpans(sub)) {
+      out.push({ start: segStart + sp.start, end: segStart + sp.end });
+    }
+  }
+  return out;
 };
 
 const rawSentenceSpans = (paragraph: string): { start: number; end: number }[] => {
@@ -68,6 +91,7 @@ const rawSentenceSpans = (paragraph: string): { start: number; end: number }[] =
 };
 
 export const readerSection = (text: string): ReaderSection => {
+  const allScriptSpans = parseScriptSpans(text);
   const section: ReaderSection = { text, paragraphs: [], words: [], sentences: [] };
   const breaks = [...text.matchAll(/\n\s*\n/g)];
   const bounds: [number, number][] = [];
@@ -80,7 +104,10 @@ export const readerSection = (text: string): ReaderSection => {
     if (!body.trim()) continue;
     const paragraph: ReaderParagraph = { start, end, words: [] };
     const firstSentence = section.sentences.length;
-    const spans = sentenceSpans(body);
+    const speakerOffsets = allScriptSpans
+      .filter(sp => sp.kind === 'speaker' && sp.start > start && sp.start < end)
+      .map(sp => sp.start - start);
+    const spans = sentenceSpans(body, speakerOffsets);
     if (spans.length === 0) spans.push({ start: 0, end: body.length });
     for (const span of spans) section.sentences.push({ start: start + span.start, end: start + span.end, first: -1, last: -1 });
     // The sentences cover the paragraph, so each word falls in one of them.
@@ -100,6 +127,20 @@ export const readerSection = (text: string): ReaderSection => {
   section.sentences = section.sentences.filter(s => s.first >= 0);
   // Renumber after dropping sentences without words.
   section.sentences.forEach((s, n) => { for (let i = s.first; i <= s.last; i++) section.words[i].sentence = n; });
+
+  if (allScriptSpans.length > 0) {
+    const nonProse = new Set<number>();
+    let spIdx = 0;
+    for (const w of section.words) {
+      while (spIdx < allScriptSpans.length && allScriptSpans[spIdx].end <= w.start) spIdx++;
+      if (spIdx < allScriptSpans.length && w.start >= allScriptSpans[spIdx].start && w.end <= allScriptSpans[spIdx].end) {
+        nonProse.add(w.i);
+      }
+    }
+    section.scriptSpans = allScriptSpans;
+    section.nonProseWords = nonProse;
+  }
+
   return section;
 };
 
@@ -117,7 +158,9 @@ export const sentenceOf = (section: ReaderSection, wordIndex: number): { text: s
   const word = section.words[wordIndex];
   const sentence = word && section.sentences[word.sentence];
   if (!sentence) return null;
-  return { text: section.text.slice(sentence.start, sentence.end).replace(/\s+/g, ' ').trim(), first: sentence.first, last: sentence.last };
+  const raw = section.text.slice(sentence.start, sentence.end).replace(/\s+/g, ' ').trim();
+  const cleaned = section.scriptSpans ? cleanProseSentence(raw) : raw;
+  return { text: cleaned || raw, first: sentence.first, last: sentence.last };
 };
 
 // Where a term occurs, as word ranges, in any inflected form and with up to
@@ -127,14 +170,16 @@ export const phraseRanges = (section: ReaderSection, term: string): [number, num
   if (parts.length === 0) return [];
   const out: [number, number][] = [];
   const words = section.words;
+  const skipNonProse = section.nonProseWords;
   for (let start = 0; start < words.length; start++) {
+    if (skipNonProse?.has(start)) continue;
     if (!isFormOf(words[start].text, parts[0])) continue;
     const sentence = words[start].sentence;
     let i = start + 1;
     let ok = true;
     for (let p = 1; p < parts.length && ok; p++) {
-      for (let skipped = 0; skipped < gaps[p] && i < words.length && words[i].sentence === sentence && !isFormOf(words[i].text, parts[p]); skipped++) i++;
-      ok = i < words.length && words[i].sentence === sentence && isFormOf(words[i].text, parts[p]);
+      for (let skipped = 0; skipped < gaps[p] && i < words.length && words[i].sentence === sentence && !skipNonProse?.has(i) && !isFormOf(words[i].text, parts[p]); skipped++) i++;
+      ok = i < words.length && words[i].sentence === sentence && !skipNonProse?.has(i) && isFormOf(words[i].text, parts[p]);
       i++;
     }
     if (ok) out.push([start, i - 1]);

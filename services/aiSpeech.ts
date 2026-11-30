@@ -14,6 +14,8 @@ import {
   saveSpeech,
   speechKey,
 } from './speechCache';
+import type { Piece } from './readAloud';
+import { directedSignature, type DirectedPiecePayload } from './scriptText';
 
 export const DEFAULT_SPEECH_MODEL = 'gemini-3.8-flash-tts';
 export const DEFAULT_SPEECH_VOICE = 'Kore';
@@ -118,17 +120,40 @@ export interface AiSpeechResult {
   fromCache: boolean;
 }
 
+const SILENT_WAV_BYTES = wavFromPcm(new Uint8Array(480), 24000);
+
+const cachePayloadFor = (
+  cleanText: string,
+  provider: SpeechProvider,
+  directed?: DirectedPiecePayload,
+): string => {
+  if (provider === 'gemini' && directed && directed.turns.length > 0) {
+    return directedSignature(directed);
+  }
+  return cleanText;
+};
+
 export async function aiSpeechWithMeta(
   text: string,
   settings: Partial<Settings>,
   fresh = false,
+  directed?: DirectedPiecePayload,
 ): Promise<AiSpeechResult> {
-  const cleanText = normalizeSpeechText(text);
   const provider = speechProvider(settings);
+  const useDirected = provider === 'gemini' && directed && directed.turns.length > 0 ? directed : undefined;
+  const rawText = useDirected ? (useDirected.fallbackText || text) : (directed ? directed.fallbackText : text);
+  const cleanText = normalizeSpeechText(rawText);
+  if (!useDirected && (!cleanText || cleanText === '…')) {
+    return {
+      blob: new Blob([SILENT_WAV_BYTES as BlobPart], { type: 'audio/wav' }),
+      fromCache: true,
+    };
+  }
   const service = speechServiceName(settings);
   const model = speechModel(settings);
   const voice = speechVoice(settings);
-  const key = fresh ? null : await speechKey(provider, model, voice, cleanText).catch(() => null);
+  const cacheInput = cachePayloadFor(cleanText, provider, useDirected);
+  const key = fresh ? null : await speechKey(provider, model, voice, cacheInput).catch(() => null);
 
   if (key) {
     const kept = await cachedSpeech(key);
@@ -143,10 +168,11 @@ export async function aiSpeechWithMeta(
   const task = (async (): Promise<Blob> => {
     try {
       const res = await callProxy('ai-speech', {
-        text: cleanText,
+        text: cleanText || '…',
         provider,
         model,
         voice,
+        ...(useDirected ? { directed: useDirected } : {}),
         customApiKey:
           provider === 'openrouter'
             ? providerKey(settings, 'openrouter')
@@ -184,39 +210,69 @@ export async function aiSpeech(
   text: string,
   settings: Partial<Settings>,
   fresh = false,
+  directed?: DirectedPiecePayload,
 ): Promise<Blob> {
-  const { blob } = await aiSpeechWithMeta(text, settings, fresh);
+  const { blob } = await aiSpeechWithMeta(text, settings, fresh, directed);
   return blob;
 }
 
+const pieceCacheInputs = (
+  items: readonly (string | Piece)[],
+  provider: SpeechProvider,
+): { text: string; directed?: DirectedPiecePayload; cacheInput: string }[] => {
+  const out: { text: string; directed?: DirectedPiecePayload; cacheInput: string }[] = [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      const clean = normalizeSpeechText(item);
+      if (clean) out.push({ text: clean, cacheInput: clean });
+      continue;
+    }
+    const useDirected = provider === 'gemini' && item.directed && item.directed.turns.length > 0
+      ? item.directed
+      : undefined;
+    const raw = useDirected ? (useDirected.fallbackText || item.text) : (item.directed ? item.directed.fallbackText : item.text);
+    const clean = normalizeSpeechText(raw);
+    if (!useDirected && (!clean || clean === '…')) continue;
+    out.push({
+      text: clean || '…',
+      directed: useDirected,
+      cacheInput: cachePayloadFor(clean, provider, useDirected),
+    });
+  }
+  return out;
+};
+
 export async function countCachedSpeechForSettings(
-  texts: readonly string[],
+  items: readonly (string | Piece)[],
   settings: Partial<Settings>,
 ): Promise<number> {
+  const provider = speechProvider(settings);
+  const prepared = pieceCacheInputs(items, provider);
   return countCachedSpeechPieces(
-    speechProvider(settings),
+    provider,
     speechModel(settings),
     speechVoice(settings),
-    texts,
+    prepared.map(p => p.cacheInput),
   );
 }
 
-// Pre-generates and saves AI audio for a list of piece texts (one section or an
+// Pre-generates and saves AI audio for a list of pieces or texts (one section or an
 // entire chapter) sequentially, skipping pieces already stored in speechCache.
 export async function prefetchSpeechTexts(
-  texts: readonly string[],
+  items: readonly (string | Piece)[],
   settings: Partial<Settings>,
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
 ): Promise<{ saved: number; total: number }> {
-  const clean = texts.map(normalizeSpeechText).filter(Boolean);
+  const provider = speechProvider(settings);
+  const prepared = pieceCacheInputs(items, provider);
   let done = 0;
-  onProgress?.(0, clean.length);
-  for (const piece of clean) {
+  onProgress?.(0, prepared.length);
+  for (const piece of prepared) {
     if (signal?.aborted) break;
-    await aiSpeechWithMeta(piece, settings, false);
+    await aiSpeechWithMeta(piece.text, settings, false, piece.directed);
     done++;
-    onProgress?.(done, clean.length);
+    onProgress?.(done, prepared.length);
   }
-  return { saved: done, total: clean.length };
+  return { saved: done, total: prepared.length };
 }

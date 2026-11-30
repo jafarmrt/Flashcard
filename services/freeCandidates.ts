@@ -4,6 +4,7 @@
 // hard for the learner's level. Pure functions; the lookups live in freeExtractionService.
 
 import { IRREGULAR_FORMS, tokensOf } from './lemma.js';
+import { cleanProseForExtraction } from './scriptText.js';
 import { splitSentences } from './textChunker.js';
 
 // Function words and very common words that never deserve a card.
@@ -44,8 +45,11 @@ export interface WordCandidate {
 }
 
 
-const sentencesOf = (text: string): string[] =>
-  text.split(/\n\s*\n/).flatMap(paragraph => splitSentences(paragraph));
+const sentencesOf = (text: string): string[] => {
+  const clean = cleanProseForExtraction(text);
+  const blocks = clean === text ? clean.split(/\n\s*\n/) : clean.split(/\n+/);
+  return blocks.flatMap(paragraph => splitSentences(paragraph));
+};
 
 // Words written with a capital inside a sentence and never in lower case are
 // names ("Darcy", "London"), also when one starts a sentence.

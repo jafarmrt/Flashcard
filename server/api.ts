@@ -14,7 +14,7 @@ import { geminiUsage, listAnthropicModels, listGeminiModels, listOpenAiModels, o
 import { cachedEnrich, fileLookupStore, LookupStore } from './lookupCache.js';
 import { openKeys, sealKeys } from './keyVault.js';
 import { cleanSentKeys, mergeKeyEntries } from '../services/keySync.js';
-import { cleanOpenRouterName, cleanSpeechName, DEFAULT_OPENROUTER_SPEECH_MODEL, DEFAULT_SPEECH_MODEL, DEFAULT_SPEECH_VOICE, generateSpeech, listOpenRouterSpeechModels, MAX_SPEECH_CHARS, openRouterSpeech, SpeechError } from './speech.js';
+import { cleanDirectedSpeech, cleanOpenRouterName, cleanSpeechName, DEFAULT_OPENROUTER_SPEECH_MODEL, DEFAULT_SPEECH_MODEL, DEFAULT_SPEECH_VOICE, generateDirectedSpeech, generateSpeech, listOpenRouterSpeechModels, MAX_SPEECH_CHARS, openRouterSpeech, SpeechError } from './speech.js';
 import {
   PUBLIC_ACTIONS, USERNAME_PATTERN, MIN_PASSWORD_LENGTH, registrationAllowed,
   hashPassword, verifyPassword, getSessionSecret, createSessionToken, sessionOf,
@@ -778,8 +778,12 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
         const apiKey = payload.customApiKey || process.env.GEMINI_API_KEY || process.env.API_KEY;
         if (!apiKey) return res.status(400).json({ error: 'Gemini voice: no API key. Enter a Gemini key in the AI settings.' });
         const model = cleanSpeechName(payload.model, DEFAULT_SPEECH_MODEL);
+        const voice = cleanSpeechName(payload.voice, DEFAULT_SPEECH_VOICE);
+        const directed = cleanDirectedSpeech(payload.directed, voice);
         try {
-          const audio = await generateSpeech(apiKey, text, model, cleanSpeechName(payload.voice, DEFAULT_SPEECH_VOICE));
+          const audio = directed
+            ? await generateDirectedSpeech(apiKey, directed, model, voice)
+            : await generateSpeech(apiKey, text, model, voice);
           return res.status(200).json({ ...audio, model });
         } catch (e) {
           if (e instanceof SpeechError) return res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message });

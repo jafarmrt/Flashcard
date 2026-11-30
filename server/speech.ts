@@ -11,8 +11,22 @@ export const DEFAULT_SPEECH_VOICE = 'Kore';
 // About 120 words, 45 seconds of speech: 24 kHz 16-bit audio of that is
 // about 2.2 MB, 2.9 MB as base64, under Vercel's 4.5 MB response limit.
 // The reader sends at most 90 words a piece.
-export const MAX_SPEECH_CHARS = 700;
+export const MAX_SPEECH_CHARS = 1200;
 const SPEECH_TIMEOUT_MS = 45_000;
+const SILENT_WAV_BASE64 = 'UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+
+export interface DirectedSpeechTurnInput {
+  speaker: string;
+  voice: string;
+  text: string;
+  style?: string;
+}
+
+export interface DirectedSpeechInput {
+  speakers: { speaker: string; voice: string }[];
+  turns: DirectedSpeechTurnInput[];
+  fallbackText: string;
+}
 
 type FetchLike = (url: string, init?: any) => Promise<{
   ok: boolean;
@@ -40,6 +54,59 @@ export class SpeechError extends Error {
 export const cleanSpeechName = (value: unknown, fallback: string): string => {
   const s = typeof value === 'string' ? value.trim() : '';
   return /^[A-Za-z0-9._-]{1,64}$/.test(s) ? s : fallback;
+};
+
+const SPEAKER_ALIAS_RE = /^[A-Za-z][A-Za-z0-9 ]{0,31}$/;
+
+export const cleanDirectedSpeech = (
+  raw: unknown,
+  fallbackVoice: string = DEFAULT_SPEECH_VOICE,
+): DirectedSpeechInput | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (!Array.isArray(obj.speakers) || !Array.isArray(obj.turns)) return null;
+  if (obj.speakers.length < 1 || obj.speakers.length > 2) return null;
+  if (obj.turns.length < 1 || obj.turns.length > 24) return null;
+
+  const speakers: { speaker: string; voice: string }[] = [];
+  const speakerMap = new Map<string, string>();
+  for (const sp of obj.speakers) {
+    if (!sp || typeof sp !== 'object') return null;
+    const sObj = sp as Record<string, unknown>;
+    const speaker = typeof sObj.speaker === 'string' ? sObj.speaker.trim() : '';
+    if (!SPEAKER_ALIAS_RE.test(speaker) || speakerMap.has(speaker)) return null;
+    const voice = cleanSpeechName(sObj.voice, fallbackVoice);
+    speakers.push({ speaker, voice });
+    speakerMap.set(speaker, voice);
+  }
+
+  const turns: DirectedSpeechTurnInput[] = [];
+  let totalChars = 0;
+  for (const t of obj.turns) {
+    if (!t || typeof t !== 'object') return null;
+    const tObj = t as Record<string, unknown>;
+    const speaker = typeof tObj.speaker === 'string' ? tObj.speaker.trim() : '';
+    const voice = speakerMap.get(speaker);
+    if (!voice) return null;
+    const text = typeof tObj.text === 'string' ? tObj.text.replace(/\s+/g, ' ').trim() : '';
+    if (!text) continue;
+    totalChars += text.length;
+    if (totalChars > MAX_SPEECH_CHARS) return null;
+    const styleRaw = typeof tObj.style === 'string' ? tObj.style.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+    turns.push({
+      speaker,
+      voice,
+      text,
+      ...(styleRaw ? { style: styleRaw } : {}),
+    });
+  }
+  if (turns.length === 0) return null;
+
+  const fallbackText = typeof obj.fallbackText === 'string'
+    ? obj.fallbackText.replace(/\s+/g, ' ').trim().slice(0, MAX_SPEECH_CHARS)
+    : '';
+
+  return { speakers, turns, fallbackText };
 };
 
 const RATE = /rate=(\d+)/i;
@@ -145,6 +212,104 @@ export async function generateSpeech(apiKey: string, text: string, model: string
       // The first answer usually says more (a model name it does not know).
       throw tryOther(second) ? first : second;
     }
+  }
+}
+
+const viaDirectedGenerateContent = async (
+  fetchImpl: FetchLike,
+  apiKey: string,
+  directed: DirectedSpeechInput,
+  model: string,
+  includeMetadata: boolean,
+): Promise<SpeechAudio> => {
+  const dual = directed.speakers.length === 2;
+  const parts = includeMetadata
+    ? directed.turns.map(t => {
+        const meta: Record<string, string> = {};
+        if (dual) meta.speaker = t.speaker;
+        if (t.style) meta.style = t.style;
+        return {
+          text: dual ? `${t.speaker}: ${t.text}` : t.text,
+          ...(Object.keys(meta).length > 0 ? { speechMetadata: meta } : {}),
+        };
+      })
+    : [
+        {
+          text: directed.turns
+            .map(t => {
+              const clean = t.text.replace(/<(?:laugh|gasp|breath)>/g, ' ').replace(/\s+/g, ' ').trim();
+              return clean ? `${t.speaker}: ${clean}` : '';
+            })
+            .filter(Boolean)
+            .join('\n'),
+        },
+      ];
+
+  const speechConfig = dual
+    ? {
+        multiSpeakerVoiceConfig: {
+          speakerVoiceConfigs: directed.speakers.map(s => ({
+            speaker: s.speaker,
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: s.voice } },
+          })),
+        },
+      }
+    : {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: directed.speakers[0].voice },
+        },
+      };
+
+  const res = await fetchImpl(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig,
+      },
+    }),
+    signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw failure(res.status, await res.text());
+  const audio = findAudio(await res.json());
+  if (!audio) throw new SpeechError('Gemini voice: the answer had no audio', 502);
+  return audio;
+};
+
+// Synthesizes a multi-speaker or style-directed screenplay clip on Gemini 3.8
+// Flash TTS (`speechMetadata` + `multiSpeakerVoiceConfig` / `voiceConfig`),
+// gracefully falling back to plain `multiSpeakerVoiceConfig` or tag-free
+// `fallbackText` if the chosen model rejects `speechMetadata` with 400/404.
+export async function generateDirectedSpeech(
+  apiKey: string,
+  directed: DirectedSpeechInput,
+  model: string,
+  fallbackVoice: string = DEFAULT_SPEECH_VOICE,
+  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+): Promise<SpeechAudio> {
+  try {
+    return await viaDirectedGenerateContent(fetchImpl, apiKey, directed, model, true);
+  } catch (first) {
+    if (!tryOther(first)) throw first;
+    if (directed.speakers.length === 2 && directed.fallbackText) {
+      try {
+        return await viaDirectedGenerateContent(fetchImpl, apiKey, directed, model, false);
+      } catch (second) {
+        if (!tryOther(second)) throw second;
+      }
+    }
+    if (!directed.fallbackText) {
+      return { data: SILENT_WAV_BASE64, mimeType: 'audio/wav' };
+    }
+    return generateSpeech(
+      apiKey,
+      directed.fallbackText,
+      model,
+      directed.speakers[0]?.voice || fallbackVoice,
+      fetchImpl,
+    );
   }
 }
 

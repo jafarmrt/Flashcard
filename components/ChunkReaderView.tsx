@@ -25,8 +25,10 @@ import { detectGrammar, ruleById } from '../services/grammarPatterns';
 import { explainInSentence, ruleCard, ruleIdsWithCards } from '../services/grammarCards';
 import { normalizeTerm } from '../services/vocabMerge';
 import { isBelowLevel } from '../services/wordLevel';
+import { DEFAULT_SPEECH_VOICE, speechVoice } from '../services/aiSpeech';
 import { isSpeechSupported, speakText, stopSpeech } from '../services/ttsService';
 import { sectionPiecesForVoice, type ReadAloudVoice } from '../services/readAloud';
+import { cleanProseForExtraction } from '../services/scriptText';
 import { translateText, type Translation } from '../services/translate';
 import { useReadAloud } from '../hooks/useReadAloud';
 import { fa, Icon } from './common/ui';
@@ -178,7 +180,8 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   // sentences at a time with an AI voice; a pause goes on from where it was.
   // A device without speech of its own can only use the AI voice.
   const voice: ReadAloudVoice = settings.readAloudVoice === 'ai' || !isSpeechSupported() ? 'ai' : 'device';
-  const pieces = useMemo(() => sectionPiecesForVoice(section, voice), [section, voice]);
+  const activeAiVoice = speechVoice(settings) || DEFAULT_SPEECH_VOICE;
+  const pieces = useMemo(() => sectionPiecesForVoice(section, voice, activeAiVoice), [section, voice, activeAiVoice]);
   const readAloud = useReadAloud({
     pieces, textKey: chunk, voice, settings,
     onAiFailed: error => {
@@ -212,15 +215,19 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   const hasCard = (term: string) => deckKeys.has(normalizeTerm(term)) || !!cardForTerm(cardIndex, term);
   const knownSet = useMemo(() => new Set(knownTerms), [knownTerms]);
   // Meanings above words with new cards (services/gloss).
-  const glosses = useMemo(() => glossesFor(section.words, cardIndex, settings.readerGloss || 'new', w => isKnownTerm(w, knownSet)),
-    [section, cardIndex, settings.readerGloss, knownSet]);
+  const glosses = useMemo(() => {
+    const raw = glossesFor(section.words, cardIndex, settings.readerGloss || 'new', w => isKnownTerm(w, knownSet));
+    if (!section.nonProseWords?.size) return raw;
+    return raw.map((g, idx) => (section.nonProseWords!.has(idx) ? undefined : g));
+  }, [section, cardIndex, settings.readerGloss, knownSet]);
 
   // Words of this section that already have a card; finishing the section
   // adds this place to them.
   const metAgain = useMemo(() => {
     const listed = new Set(items.map(it => it.key));
-    return cardsInText(chunk, existingFronts.filter(front => !listed.has(normalizeTerm(front))).map(front => ({ front }))).length;
-  }, [chunk, existingFronts, items]);
+    const prose = section.scriptSpans ? cleanProseForExtraction(chunk) : chunk;
+    return cardsInText(prose, existingFronts.filter(front => !listed.has(normalizeTerm(front))).map(front => ({ front }))).length;
+  }, [chunk, section.scriptSpans, existingFronts, items]);
 
   // Each word's colour by how well its card is known. Words on the "I know
   // it" list stay plain.
@@ -233,12 +240,13 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     const at: string[][] = section.words.map(() => []);
     const bySentence: string[][] = section.sentences.map(() => []);
     section.sentences.forEach((s, n) => {
-      const words = section.words.slice(s.first, s.last + 1);
+      const words = section.words.slice(s.first, s.last + 1).filter(w => !section.nonProseWords?.has(w.i));
+      if (words.length === 0) return;
       for (const match of detectGrammar(section.text, words)) {
         if (!bySentence[n].includes(match.id)) bySentence[n].push(match.id);
         for (const k of match.marks) {
           const w = words[k];
-          if (w && !at[w.i].includes(match.id)) at[w.i].push(match.id);
+          if (w && !section.nonProseWords?.has(w.i) && !at[w.i].includes(match.id)) at[w.i].push(match.id);
         }
       }
     });

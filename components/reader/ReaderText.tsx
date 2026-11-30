@@ -122,6 +122,60 @@ export const ReaderText: React.FC<ReaderTextProps> = ({ section, selection, clas
   const shown = drag || selection;
   const inShown = (i: number) => !!shown && i >= shown.from && i <= shown.to;
 
+  const renderWordRun = (
+    runStart: number,
+    runEnd: number,
+    words: typeof section.paragraphs[number]['words'],
+    keyPrefix: string,
+    stripSpeakerBrackets = false,
+  ): React.ReactNode[] => {
+    const cleanBracketText = (s: string, trimLeft = false) => {
+      const stripped = stripSpeakerBrackets ? s.replace(/[\[\]]/g, '') : s;
+      return trimLeft ? stripped.replace(/^\s+/, '') : stripped;
+    };
+    const out: React.ReactNode[] = [];
+    let cursor = runStart;
+    words.forEach((w, k) => {
+      let lead = cleanBracketText(section.text.slice(cursor, w.start), k === 0 && stripSpeakerBrackets);
+      const prefix = /\S+$/.exec(lead)?.[0] || '';
+      if (prefix) lead = lead.slice(0, -prefix.length);
+      if (lead) out.push(lead);
+      const rawTail = section.text.slice(w.end, k + 1 < words.length ? words[k + 1].start : runEnd);
+      const cleanedTail = cleanBracketText(rawTail);
+      const suffix = /^\S+/.exec(cleanedTail)?.[0] || '';
+      // Advance cursor over the matching raw characters consumed by `suffix`.
+      const rawSuffixLen = stripSpeakerBrackets ? (/^[\[\]\S]+/.exec(rawTail)?.[0].length || 0) : suffix.length;
+      const picked = inShown(w.i);
+      out.push(
+        <span key={`${keyPrefix}-${w.i}`} className="whitespace-nowrap">
+          {prefix}
+          <button type="button" data-wi={w.i} onClick={e => onClick(e, w.i)} title={glosses?.[w.i]}
+            className={`inline rounded px-0.5 -mx-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${glosses?.[w.i] ? 'relative' : ''} ${picked ? 'bg-brand-500 text-white dark:bg-brand-500' : `hover:bg-brand-100 dark:hover:bg-slate-700 ${classFor(w.i)}`}`}>
+            {w.text}
+            {glosses?.[w.i] && (
+              <span aria-hidden="true" dir="rtl" lang="fa"
+                className="absolute left-1/2 -translate-x-1/2 top-[0.05em] whitespace-nowrap font-fa font-normal not-italic text-[0.6em] leading-none text-brand-700/90 dark:text-brand-300/90 pointer-events-none select-none">
+                {glosses[w.i]}
+              </span>
+            )}
+          </button>
+          {suffix}
+        </span>,
+      );
+      cursor = w.end + rawSuffixLen;
+      const next = words[k + 1];
+      if (picked && next && inShown(next.i) && next.start > cursor) {
+        out.push(<span key={`${keyPrefix}-g${w.i}`} className="bg-brand-500/25">{cleanBracketText(section.text.slice(cursor, next.start))}</span>);
+        cursor = next.start;
+      }
+    });
+    if (cursor < runEnd) {
+      const tailText = cleanBracketText(section.text.slice(cursor, runEnd), words.length === 0 && stripSpeakerBrackets);
+      if (tailText) out.push(tailText);
+    }
+    return out;
+  };
+
   return (
     <div ref={box} dir="ltr" lang="en"
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={end}
@@ -129,43 +183,68 @@ export const ReaderText: React.FC<ReaderTextProps> = ({ section, selection, clas
       style={fontSize ? { fontSize } : undefined}
       className={`font-read ${fontSize ? '' : 'text-[17px] md:text-[19px]'} ${glossed ? 'leading-[2.6]' : 'leading-[2]'} text-slate-800 dark:text-slate-100 max-w-[68ch] select-none [-webkit-touch-callout:none]`}>
       {section.paragraphs.map((p, pi) => {
-        const parts: React.ReactNode[] = [];
-        let cursor = p.start;
-        p.words.forEach((w, k) => {
-          // Punctuation touching a word stays on its line ("war." never
-          // breaks before the full stop, "“Yes" never after the quote).
-          let lead = section.text.slice(cursor, w.start);
-          const prefix = /\S+$/.exec(lead)?.[0] || '';
-          if (prefix) lead = lead.slice(0, -prefix.length);
-          if (lead) parts.push(lead);
-          const tail = section.text.slice(w.end, k + 1 < p.words.length ? p.words[k + 1].start : p.end);
-          const suffix = /^\S+/.exec(tail)?.[0] || '';
-          const picked = inShown(w.i);
-          // Spaces between picked words are tinted too, so a phrase reads as one.
-          parts.push(
-            <span key={w.i} className="whitespace-nowrap">
-              {prefix}
-              <button type="button" data-wi={w.i} onClick={e => onClick(e, w.i)} title={glosses?.[w.i]}
-                className={`inline rounded px-0.5 -mx-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${glosses?.[w.i] ? 'relative' : ''} ${picked ? 'bg-brand-500 text-white dark:bg-brand-500' : `hover:bg-brand-100 dark:hover:bg-slate-700 ${classFor(w.i)}`}`}>
-                {w.text}
-                {glosses?.[w.i] && (
-                  <span aria-hidden="true" dir="rtl" lang="fa"
-                    className="absolute left-1/2 -translate-x-1/2 top-[0.05em] whitespace-nowrap font-fa font-normal not-italic text-[0.6em] leading-none text-brand-700/90 dark:text-brand-300/90 pointer-events-none select-none">
-                    {glosses[w.i]}
-                  </span>
-                )}
-              </button>
-              {suffix}
-            </span>,
-          );
-          cursor = w.end + suffix.length;
-          const next = p.words[k + 1];
-          if (picked && next && inShown(next.i) && next.start > cursor) {
-            parts.push(<span key={`g${w.i}`} className="bg-brand-500/25">{section.text.slice(cursor, next.start)}</span>);
-            cursor = next.start;
+        const pSpans = section.scriptSpans?.filter(s => s.end > p.start && s.start < p.end);
+        let parts: React.ReactNode[];
+
+        if (!pSpans || pSpans.length === 0) {
+          parts = renderWordRun(p.start, p.end, p.words, `p${pi}`);
+        } else {
+          parts = [];
+          let segCursor = p.start;
+          let afterSpeaker = false;
+          pSpans.forEach((sp, si) => {
+            const spStart = Math.max(p.start, sp.start);
+            const spEnd = Math.min(p.end, sp.end);
+            if (spStart > segCursor) {
+              const proseStart = afterSpeaker
+                ? segCursor + (/^[ \t]+/.exec(section.text.slice(segCursor, spStart))?.[0].length || 0)
+                : segCursor;
+              if (proseStart < spStart) {
+                const segWords = p.words.filter(w => w.start >= proseStart && w.end <= spStart);
+                parts.push(...renderWordRun(proseStart, spStart, segWords, `p${pi}-r${si}`));
+              }
+              afterSpeaker = false;
+            }
+            const spanWords = p.words.filter(w => w.start >= spStart && w.end <= spEnd);
+            if (sp.kind === 'speaker') {
+              if (spStart > p.start) {
+                parts.push(<span key={`p${pi}-br${si}`} aria-hidden="true" className="block h-2.5" />);
+              }
+              parts.push(
+                <span
+                  key={`p${pi}-spk${si}`}
+                  data-script-role="speaker"
+                  className="inline-block font-sans text-[0.76em] font-bold uppercase tracking-[0.06em] text-brand-700 dark:text-brand-300 mr-2 align-baseline"
+                >
+                  {renderWordRun(spStart, spEnd, spanWords, `p${pi}-sw${si}`, true)}
+                </span>,
+              );
+              afterSpeaker = true;
+            } else {
+              parts.push(
+                <span
+                  key={`p${pi}-cue${si}`}
+                  data-script-role="cue"
+                  className="font-sans text-[0.8em] italic font-normal text-slate-400 dark:text-slate-500 mx-0.5 align-baseline"
+                >
+                  {renderWordRun(spStart, spEnd, spanWords, `p${pi}-cw${si}`)}
+                </span>,
+              );
+              afterSpeaker = false;
+            }
+            segCursor = spEnd;
+          });
+          if (segCursor < p.end) {
+            const proseStart = afterSpeaker
+              ? segCursor + (/^[ \t]+/.exec(section.text.slice(segCursor, p.end))?.[0].length || 0)
+              : segCursor;
+            if (proseStart < p.end) {
+              const tailWords = p.words.filter(w => w.start >= proseStart && w.end <= p.end);
+              parts.push(...renderWordRun(proseStart, p.end, tailWords, `p${pi}-tail`));
+            }
           }
-        });
-        if (cursor < p.end) parts.push(section.text.slice(cursor, p.end));
+        }
+
         if (!paragraphFooter) return <p key={pi} className="mb-4 last:mb-0">{parts}</p>;
         return (
           <div key={pi} className="mb-4 last:mb-0">

@@ -12,6 +12,7 @@ import { chaptersOf, continuePoint } from '../services/library';
 import { DEFAULT_CHUNK_WORDS, splitIntoChunks, wordCount as countWords } from '../services/textChunker';
 import { speakText, stopSpeech, isSpeechSupported, getAvailableVoices } from '../services/ttsService';
 import { readerSection } from '../services/readerText';
+import { DEFAULT_SPEECH_VOICE, speechVoice } from '../services/aiSpeech';
 import { sectionPiecesForVoice, type ReadAloudVoice } from '../services/readAloud';
 import { normalizeTerm } from '../services/vocabMerge';
 import { normalizeThemeName, normalizeThemes, sameTheme } from '../services/wordThemes';
@@ -267,12 +268,13 @@ export const AiTextExtractorView: React.FC<AiTextExtractorViewProps> = ({
   const voice: ReadAloudVoice =
     settings.readAloudVoice === 'ai' || !isSpeechSupported() ? 'ai' : 'device';
   const spokenText = useDeferredValue(activeTextForSpeech);
+  const activeAiVoice = speechVoice(settings) || DEFAULT_SPEECH_VOICE;
   const pieces = useMemo(() => {
     const section = readerSection(spokenText);
-    const cut = sectionPiecesForVoice(section, voice);
+    const cut = sectionPiecesForVoice(section, voice, activeAiVoice);
     const whole = spokenText.replace(/\s+/g, ' ').trim().slice(0, 600);
     return cut.length || !whole ? cut : [{ text: whole, from: 0, to: 0, paragraph: 0 }];
-  }, [spokenText, voice]);
+  }, [spokenText, voice, activeAiVoice]);
 
   const readAloud = useReadAloud({
     pieces,

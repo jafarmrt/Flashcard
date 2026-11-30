@@ -9,6 +9,7 @@ import { isPermanentAiError } from './aiClient';
 import { aiOrigin, dictionaryOrigin } from './aiSettings';
 import { extractWithFreeDictionaries } from './freeExtractionService';
 import { DEFAULT_CHUNK_WORDS, findSentence, splitIntoChunks } from './textChunker';
+import { cleanProseForExtraction } from './scriptText';
 import { existingTermsInText, markExisting, mergeExtracted, normalizeTerm } from './vocabMerge';
 import { isKnownTerm, knownFormsInText } from './knownWords';
 import { ruleCardsInText } from './grammarCards';
@@ -78,7 +79,7 @@ export const extractFromLongText = async (params: LongTextExtractionParams): Pro
 
   const sectionItems: ExtractionSectionInput[] = chunks
     ? chunks.filter(c => c.text.trim().length > 0)
-    : splitIntoChunks(text, chunkWords).map((sectionText, idx) => ({ index: idx, text: sectionText }));
+    : splitIntoChunks(cleanProseForExtraction(text), chunkWords).map((sectionText, idx) => ({ index: idx, text: sectionText }));
 
   const collected: ExtractedWordCard[] = [];
   let fallbackSections = 0;
@@ -100,7 +101,12 @@ export const extractFromLongText = async (params: LongTextExtractionParams): Pro
 
   for (const sectionItem of sectionItems) {
     if (signal?.aborted) break;
-    const section = sectionItem.text;
+    const section = cleanProseForExtraction(sectionItem.text);
+    if (!section.trim()) {
+      done++;
+      onProgress?.({ done, total: sectionItems.length, found: collected.length, fallbackSections });
+      continue;
+    }
     const exclude = [...existingTermsInText(section, known), ...knownFormsInText(section, userKnows)];
     let found: ExtractedWordCard[] = [];
     let byAi = false;
