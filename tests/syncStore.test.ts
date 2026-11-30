@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { applyChanges, changesSince, upgradeStore, StoreData } from '../server/syncStore';
-import { handleProxy, ProxyResponse } from '../server/api';
+import { handleProxy, packUser, ProxyResponse, unpackUser } from '../server/api';
 import { createSessionToken } from '../server/auth';
 import { migrateTexts } from '../services/library';
 import { checkPublicUrl, fetchPublicPage, isPrivateAddress } from '../server/pageFetch';
@@ -220,7 +220,8 @@ test('an account saved before the library is upgraded on its first sync', async 
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.changes.sources.map((s: any) => s.id), ['text-1']);
   const saved = JSON.parse(fs.readFileSync(path.join(dir, '.data_store.json'), 'utf-8'));
-  assert.equal(saved['user:old'].data.version, 2);
+  assert.equal(typeof saved['user:old'].gz, 'string', 'saved again gzipped');
+  assert.equal(unpackUser(saved['user:old']).data.version, 2);
   assert.deepEqual(unpackChapter(saved['chapter:old:text-1-c1']).chunks, legacyText.chunks);
   assert.equal(saved['chapter:old:text-1-c1'].chunks, undefined, 'kept compressed');
   assert.equal((await call({ action: 'chapter-get', id: 'text-1-c1' }, 'old')).body.chunks.length, 2);
@@ -281,6 +282,71 @@ test('a deleted chapter takes its text off the server; texts left from before go
   assert.equal(usage.body.removedTexts, 1);
   assert.equal(usage.body.chapters, 1);
   assert.deepEqual(stored(), ['chapter:jafar:s1-c2']);
+});
+
+test('the account is stored gzipped, and a sync with nothing new is answered from a small mark', async () => {
+  const dir = setupServer();
+  await call({ action: 'auth-register', username: 'jafar', password: 'long-enough-password' });
+  const first = await call({ action: 'sync', since: 0, changes: { cards: [card('a', { back: 'سیب' })] } }, 'jafar');
+  const saved = () => JSON.parse(fs.readFileSync(path.join(dir, '.data_store.json'), 'utf-8'));
+  assert.equal(saved()['user:jafar'].data, undefined, 'not as plain JSON');
+  assert.equal(unpackUser(saved()['user:jafar']).data.cards[0].back, 'سیب');
+  assert.equal(saved()['syncrev:jafar'], `${first.body.storeId}:${first.body.rev}`);
+
+  const quiet = await call({ action: 'sync', since: first.body.rev, storeId: first.body.storeId, changes: {} }, 'jafar');
+  assert.deepEqual(quiet.body, { storeId: first.body.storeId, reset: false, changes: {}, rev: first.body.rev, more: false });
+  assert.equal((await call({ action: 'auth-session' }, 'jafar')).body.username, 'jafar');
+
+  // Another device changed something: the mark moves, and a device behind it gets the change.
+  const other = await call({ action: 'sync', since: first.body.rev, storeId: first.body.storeId, changes: { cards: [card('b')] } }, 'jafar');
+  const behind = await call({ action: 'sync', since: first.body.rev, storeId: first.body.storeId, changes: {} }, 'jafar');
+  assert.deepEqual(behind.body.changes.cards.map((c: any) => c.id), ['b']);
+  assert.equal(saved()['syncrev:jafar'], `${other.body.storeId}:${other.body.rev}`);
+});
+
+test('on Redis a quiet sync reads only two small keys; a suspended storage gets a plain answer', async () => {
+  setupServer();
+  const kv = new Map<string, string>();
+  const { store } = upgradeStore(null, () => 'store-1');
+  applyChanges(store, { cards: [card('a', { back: 'سیب' })] });
+  kv.set('user:jafar', JSON.stringify(packUser({ username: 'jafar', password: 'x', data: store })));
+  kv.set('syncrev:jafar', JSON.stringify(`store-1:${store.rev}`));
+  const commands: string[] = [];
+  let suspended = false;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    if (suspended) return new Response(JSON.stringify({ error: 'database suspended' }), { status: 400 });
+    const [cmd, key, value, ...rest] = JSON.parse(init.body);
+    commands.push(`${cmd} ${key}`);
+    let result: unknown = null;
+    if (cmd === 'GET') result = kv.get(key) ?? null;
+    else if (cmd === 'EXISTS') result = kv.has(key) ? 1 : 0;
+    else if (cmd === 'DEL') { result = kv.delete(key) ? 1 : 0; }
+    else if (cmd === 'SET') {
+      if (rest.includes('NX') && kv.has(key)) result = null;
+      else { kv.set(key, value); result = 'OK'; }
+    } else if (cmd === 'EVAL') { kv.delete(String(rest[1] ?? value)); result = 1; }
+    return new Response(JSON.stringify({ result }));
+  }) as typeof fetch;
+  process.env.KV_REST_API_URL = 'https://kv.example/';
+  process.env.KV_REST_API_TOKEN = 't';
+  try {
+    const quiet = await call({ action: 'sync', since: store.rev, storeId: 'store-1', changes: {} }, 'jafar');
+    assert.deepEqual(quiet.body.changes, {});
+    assert.deepEqual(commands, ['GET session:jafar', 'GET syncrev:jafar'], 'the record is not read');
+    commands.length = 0;
+    assert.equal((await call({ action: 'auth-session' }, 'jafar')).body.username, 'jafar');
+    assert.deepEqual(commands, ['GET session:jafar', 'EXISTS user:jafar'], 'nor to check the account exists');
+
+    suspended = true;
+    const down = await call({ action: 'auth-session' }, 'jafar');
+    assert.equal(down.status, 503);
+    assert.equal(down.body.code, 'STORAGE_UNAVAILABLE');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.KV_REST_API_URL;
+    delete process.env.KV_REST_API_TOKEN;
+  }
 });
 
 test('an edited text replaces the old one on the server, and a late older edit does not undo it', async () => {

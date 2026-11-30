@@ -182,6 +182,11 @@ export const emptyDeletedRows = (store: StoreData): number => {
   return emptied;
 };
 
+// A sync that sends nothing: no row, log, profile or settings.
+export const hasNoChanges = (changes: unknown): boolean =>
+  !changes || typeof changes !== 'object'
+  || Object.values(changes as Record<string, unknown>).every(v => v == null || (Array.isArray(v) && v.length === 0));
+
 export const applyChanges = (store: StoreData, changes: SyncChanges | undefined, now: number = Date.now()): Echo => {
   const echo: Echo = { rows: new Set(), logs: new Set(), achievements: new Set(), profile: false, settings: false };
   emptyDeletedRows(store);

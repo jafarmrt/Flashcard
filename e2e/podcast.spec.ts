@@ -146,12 +146,13 @@ test('an episode is read on screen, listened to with a time bar, and its place a
   await expect(a.getByRole('button', { name: 'ادامهٔ گوش دادن' })).toBeVisible();
 
   // The other device, once the phone has sent it (two seconds after a
-  // change): the episode, its script and where listening stopped.
+  // change, and at least twenty after the sync before: useAppLogic
+  // AUTO_SYNC_GAP_MS): the episode, its script and where listening stopped.
   await expect.poll(() => a.evaluate(async () => {
     const res = await fetch('/api/proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', since: 0, changes: {} }) });
     const rows = (await res.json()).changes?.podcastEpisodes || [];
     return rows.length === 1 && rows[0].position > 0;
-  }), { timeout: 15_000 }).toBe(true);
+  }), { timeout: 30_000 }).toBe(true);
   await signIn(b, name);
   await openTab(b, 'من');
   await b.locator('main').getByText('پادکست واژه‌ها', { exact: true }).first().tap();
@@ -167,7 +168,7 @@ test('an episode is read on screen, listened to with a time bar, and its place a
     const res = await fetch('/api/proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', since: 0, changes: {} }) });
     const rows = (await res.json()).changes?.podcastEpisodes || [];
     return rows.length === 1 && rows[0].isDeleted === true && rows[0].segments.length === 0;
-  }), { timeout: 15_000 }).toBe(true);
+  }), { timeout: 30_000 }).toBe(true);
   await a.reload();
   await openTab(a, 'من');
   await a.locator('main').getByText('پادکست واژه‌ها', { exact: true }).first().tap();

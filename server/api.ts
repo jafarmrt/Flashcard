@@ -2,11 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import { Buffer } from 'buffer';
 import { createHmac, randomUUID } from 'crypto';
+import { gunzipSync, gzipSync } from 'zlib';
 import { clampWords, cleanTz, handleUpdate, newLinkCode, runDaily, sendReading, startReview, TG_DEFAULT_WORDS, type TgDeps, type TgLink, unlink, userKey } from './telegram.js';
 import { freeEnrich, freeTranslate, lookupFrequencies } from './freeLookup.js';
 import { lookupChain, lookupSingle, mwKey } from './dictionaries.js';
 import { cleanDictionaryRequest, DEFAULT_DICTIONARY_ORDER, DICTIONARY_IDS, DictionaryRequest, dictionarySignature } from '../services/dictionaryCatalog.js';
-import { applyChanges, changesSince, recordBreakdown, upgradeStore, type RecordPart } from './syncStore.js';
+import { applyChanges, changesSince, hasNoChanges, recordBreakdown, upgradeStore, type RecordPart } from './syncStore.js';
 import { checkPublicHost, fetchPublicPage, PageFetchError } from './pageFetch.js';
 import { AiRequestError, ANTHROPIC_URL, anthropicHeaders, anthropicReply, anthropicRequestBody, openAiRequestBody } from './aiRequests.js';
 import { packChapter, unpackChapter } from './chapterText.js';
@@ -229,6 +230,14 @@ async function loginLockedMinutes(username: string): Promise<number> {
 
 // Every key that starts with `prefix` (a few dozen at most: used for the
 // Telegram links).
+// Whether a key is there, without reading its value (the account's record
+// is large: reading it to check an account exists cost its whole size).
+export async function hasKey(key: string): Promise<boolean> {
+  const kv = kvConfig();
+  if (kv) return Number(await kvCommand(kv, ['EXISTS', key])) > 0;
+  return loadFileStore().has(key);
+}
+
 export async function listKeys(prefix: string): Promise<string[]> {
   const kv = kvConfig();
   if (kv) {
@@ -325,8 +334,32 @@ export async function storageUsage(username: string): Promise<{ backend: 'redis'
   };
 }
 
-const getUser = (username: string): Promise<any | null> => getKey(getUserKey(username));
-const setUser = (userData: any): Promise<void> => setKey(getUserKey(userData.username), userData);
+// The account's record is stored gzipped: Upstash's free plan counts every
+// byte read and written (10 GB a month), and every sync reads the record
+// and writes it back when something changed. At 1.2 MB of JSON that used up
+// the month (2026-11-30); gzipped it is a fraction of that. A record saved
+// before is read as it is and gzipped on its next save.
+export const packUser = (user: any) => ({ username: user.username, gz: gzipSync(JSON.stringify(user)).toString('base64') });
+export const unpackUser = (stored: any): any | null =>
+  stored && typeof stored.gz === 'string' ? JSON.parse(gunzipSync(Buffer.from(stored.gz, 'base64')).toString('utf-8')) : stored ?? null;
+
+// Where the account's record stands (`<storeId>:<rev>`), in a small key of
+// its own: a sync with nothing to send from a device already at that point
+// is answered from it, without reading the record. It is removed before the
+// record is written and set after, so whenever it is there it is true.
+const syncMarkKey = (username: string) => `syncrev:${username.toLowerCase()}`;
+const syncMark = (data: any): string | null =>
+  data && typeof data.storeId === 'string' && Number.isSafeInteger(data.rev) ? `${data.storeId}:${data.rev}` : null;
+
+const getUser = async (username: string): Promise<any | null> => unpackUser(await getKey(getUserKey(username)));
+const userExists = (username: string): Promise<boolean> => hasKey(getUserKey(username));
+const setUser = async (userData: any): Promise<void> => {
+  const markKey = syncMarkKey(userData.username);
+  await delKey(markKey);
+  await setKey(getUserKey(userData.username), packUser(userData));
+  const mark = syncMark(userData.data);
+  if (mark) await setKey(markKey, mark);
+};
 
 // Syncs of one account run one at a time: two devices merging into the same
 // record at once would each save over the other's changes. On Vercel
@@ -712,7 +745,17 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
   }
   // The account's data, keys, AI quota and page-fetch endpoints open only for
   // a session made after the last "sign out everywhere".
-  if (signedInUser && SESSION_CHECKED.has(action) && (await sessionVersion(signedInUser)) !== session!.version) {
+  // When the storage cannot be reached (an Upstash database suspended for its
+  // monthly limit, 2026-11-30), every request says so plainly, and the app
+  // keeps working on the device's own data until it is back.
+  let currentVersion: number;
+  try {
+    currentVersion = signedInUser && SESSION_CHECKED.has(action) ? await sessionVersion(signedInUser) : 0;
+  } catch (e) {
+    console.error('The storage could not be reached:', e);
+    return res.status(503).json({ error: 'The app\'s cloud storage cannot be reached right now.', code: 'STORAGE_UNAVAILABLE' });
+  }
+  if (signedInUser && SESSION_CHECKED.has(action) && currentVersion !== session!.version) {
     res.setHeader('Set-Cookie', clearSessionCookieHeader(secure));
     if (action === 'auth-session') return res.status(200).json({ username: null });
     return res.status(401).json({ error: 'Please sign in again.', code: 'AUTH_REQUIRED' });
@@ -1013,7 +1056,7 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
       }
 
       case 'auth-session': {
-        if (!signedInUser || !(await getUser(signedInUser))) return res.status(200).json({ username: null });
+        if (!signedInUser || !(await userExists(signedInUser))) return res.status(200).json({ username: null });
         return res.status(200).json({ username: signedInUser });
       }
 
@@ -1034,6 +1077,16 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
 
       case 'sync': {
         const since = Number.isSafeInteger(payload.since) && payload.since > 0 ? payload.since : 0;
+        // Nothing to send, from a device already where the account is (most
+        // syncs: opening the app, coming back to it): answered from the
+        // small mark, without reading the account's record.
+        let markSeen: string | null | undefined;
+        if (since > 0 && typeof payload.storeId === 'string' && hasNoChanges(payload.changes)) {
+          markSeen = await getKey(syncMarkKey(signedInUser!));
+          if (markSeen === `${payload.storeId}:${since}`) {
+            return res.status(200).json({ storeId: payload.storeId, reset: false, changes: {}, rev: since, more: false });
+          }
+        }
         const result = await withUserLock(signedInUser!, async () => {
           const user = await getUser(signedInUser!);
           if (!user) return null;
@@ -1053,6 +1106,9 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
           if (upgraded || store.rev !== revBefore) {
             user.data = store;
             await setUser(user);
+          } else if (markSeen !== undefined && markSeen !== syncMark(store) && syncMark(store)) {
+            // A record saved before the mark existed: the mark starts here.
+            await setKey(syncMarkKey(signedInUser!), syncMark(store));
           }
           // A chapter deleted in this sync takes its text off the server too.
           for (const id of deletedChapterIds(store)) {
@@ -1070,7 +1126,7 @@ export async function handleProxy(req: ProxyRequest, res: ProxyResponse) {
       case 'keys-sync': {
         const incoming = cleanSentKeys(payload.keys);
         const keys = await withUserLock(signedInUser!, async () => {
-          if (!(await getUser(signedInUser!))) return null;
+          if (!(await userExists(signedInUser!))) return null;
           const record = await getKey(accountKeysKey(signedInUser!));
           let stored = openKeys(record, signedInUser!, secret);
           const unreadable = !stored;
