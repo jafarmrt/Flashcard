@@ -16,7 +16,7 @@ import { normalizeTerm } from '../services/vocabMerge';
 import { forgetRows, newKnownWord } from '../services/knownWords';
 import { compactAttempts } from '../services/speechPractice';
 import { aiRequestOptions } from '../services/aiSettings';
-import { AUTH_REQUIRED_EVENT, callProxy } from '../services/apiService';
+import { AUTH_REQUIRED_EVENT, callProxy, ProxyError } from '../services/apiService';
 import { syncFingerprint } from '../services/syncState';
 import { hasUnsentChanges, LocalData, SyncState, SYNC_TABLES } from '../services/syncClient';
 import {
@@ -138,6 +138,8 @@ const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Dat
 // Cards "complete all" tried on this device, with when: not tried again for
 // a month, so a card the dictionaries cannot fill costs nothing each run.
 const AUTO_FIX_KEY = 'lc_autofix_tried';
+// The least time between two automatic syncs (see the auto-sync effect).
+const AUTO_SYNC_GAP_MS = 20_000;
 const AUTO_FIX_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const readAutoFixTried = (): Map<string, number> => {
   try {
@@ -238,6 +240,9 @@ export const useAppLogic = () => {
   const syncInFlight = useRef(false);
   const syncAgain = useRef(false);
   const lastSyncAt = useRef(0);
+  // When the last sync started, done or not: automatic syncs keep a gap
+  // after it (AUTO_SYNC_GAP_MS).
+  const lastSyncTry = useRef(0);
   const signedInUser = useRef<string | null>(null);
   // Bumped for every study session, so a new session starts with fresh counters.
   const [studySessionId, setStudySessionId] = useState(0);
@@ -437,6 +442,7 @@ export const useAppLogic = () => {
     if (!user) return;
     if (syncInFlight.current) { syncAgain.current = true; return; }
     syncInFlight.current = true;
+    lastSyncTry.current = Date.now();
     setSyncStatus('syncing');
     try {
       await runAccountSync(deviceSyncDeps({
@@ -516,12 +522,16 @@ export const useAppLogic = () => {
             } else localStorage.removeItem(LAST_USER_KEY);
         } catch (e) {
             console.error('Could not check the session:', e);
-            // No connection (common on a filtered or cut network): open this
-            // browser's own cards; the next sync signs in or asks to.
+            // No connection (common on a filtered or cut network), or a server
+            // that cannot answer (its storage suspended, a timeout): open this
+            // browser's own cards; the next sync signs in or asks to. Only a
+            // "sign in again" answer leaves the app signed out.
             const lastUser = localStorage.getItem(LAST_USER_KEY);
-            if (lastUser && e instanceof TypeError) {
+            const serverDown = e instanceof ProxyError && (e.status >= 500 || e.status === 408);
+            if (lastUser && (e instanceof TypeError || serverDown)) {
                 await startSignedIn(lastUser);
                 setSyncStatus('offline');
+                if (serverDown) showToast('سرور برنامه الان پاسخ نمی‌دهد؛ با داده‌های همین دستگاه کار می‌کنی و هر وقت برگشت، همگام می‌شود.');
             }
         }
         setAppLoading(false);
@@ -631,7 +641,12 @@ export const useAppLogic = () => {
     });
     if (fingerprint === lastSyncedFingerprint.current) return;
 
-    const handler = setTimeout(() => latest.current.handleSync(), 2000);
+    // Two seconds after the last change, and at least AUTO_SYNC_GAP_MS after
+    // the sync before: a review used to sync after every card, and every
+    // sync reads the account on the server (the storage's monthly limit ran
+    // out on 2026-11-30). Leaving the app still syncs at once.
+    const wait = Math.max(2000, lastSyncTry.current + AUTO_SYNC_GAP_MS - Date.now());
+    const handler = setTimeout(() => latest.current.handleSync(), wait);
     return () => clearTimeout(handler);
   }, [flashcards, decks, userProfile, earnedAchievements, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, podcastEpisodes, isLoggedIn, autoFixProgress, settings.updatedAt]);
 

@@ -9,6 +9,11 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.35.1] - 2026-11-30 - Light on the Server
+- **The app opens when the server cannot answer:** On 2026-11-30 the app's online storage was suspended for using up its monthly allowance, and the app opened on the sign-in page. Now, when the server cannot answer, the app opens on this device's own books and cards, says that the server is not answering, and syncs once it is back. Only a real "sign in again" signs you out.
+- **Far less traffic per sync:** Every sync read your whole account (1.2 MB) from the storage, twice (once only to check that the account exists), and wrote it back when something changed. The account is now stored compressed (about a quarter of the size), the check reads nothing of it, and a sync with nothing new is answered from a few bytes.
+- **Fewer syncs:** A review synced after every card. Automatic syncs now wait at least 20 seconds after the one before; leaving the app still syncs at once.
+
 ## [7.35.0] - 2026-11-29 - Multi-Voice Screenplay Reading and Stage Direction
 - **Distinct voices and acting style for characters:** In books and transcripts written with speaker tags and audio cues (such as `[VICTOR]:`, `[ DANIEL / TROY]:`, `[MUFFLED]`, `[NORMAL AUDIO]`), AI read-aloud in the reader and in driving mode no longer reads those brackets aloud. Instead, the narrator keeps your chosen voice while each character gets a consistent voice of their own across the book, grouping rapid two-person exchanges smoothly and shifting delivery tone when cues like `[MUFFLED]` and `[NORMAL AUDIO]` appear.
 - **Human vocal cues kept, technical labels skipped:** Expressive human sounds (`[LAUGHS]`, `[GASPS]`, `[BREATHING HEAVILY]`, `[PANTING]`, `[CHOKES]`) are performed naturally in the character's voice, while technical or unintelligible tags (`[SPEAKING INDISTINCTLY]`, `[MUSIC]`, `[STATIC]`) are silently skipped. When falling back to the device voice or a single-voice model, all speaker headers and brackets are stripped cleanly.

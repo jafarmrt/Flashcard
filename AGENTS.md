@@ -198,6 +198,21 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.35.1 (2026-11-30: Upstash suspended the free database for its
+  10 GB monthly bandwidth; every sync GET the whole 1.2 MB record twice,
+  keys-sync and auth-session read it only to check the account exists,
+  and a review synced after every card): server/api.ts stores the record
+  gzipped (`packUser`/`unpackUser`, old plain records still read), checks
+  existence with `hasKey` (Redis EXISTS), keeps `syncrev:<user>` =
+  `<storeId>:<rev>` (deleted before the record is written, set after) so
+  a sync with `hasNoChanges` from a device at that point is answered
+  without reading the record; a storage failure in the session check
+  answers 503 `STORAGE_UNAVAILABLE`. useAppLogic: `checkSession` opens
+  the last user's local data on a 5xx/408 as on a network error;
+  automatic syncs keep `AUTO_SYNC_GAP_MS` (20 s) after the last try.
+  Keep an eye on bandwidth: anything that reads the account record per
+  request is expensive.
+
 - 7.33.1 (after the user's usage table of 2026-11-29: record 1.2 MB,
   cards 860 kB = 71 %, 180 of 471 card rows deleted with full content,
   studyHistory only 9 %, so it stays in the record): services/removedRows
