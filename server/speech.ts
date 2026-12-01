@@ -327,12 +327,17 @@ export const cleanOpenRouterName = (value: unknown, fallback: string): string =>
   return /^[A-Za-z0-9._:/-]{1,120}$/.test(s) ? s : fallback;
 };
 
+// Models that said they make no MP3 ("Supported: pcm, wav": Gemini's voices
+// on OpenRouter): their next pieces ask for PCM at once instead of costing a
+// refused request each (kept while the server instance lives).
+const pcmOnly = new Set<string>();
+
 // MP3 first (a tenth of the size); a model that only makes PCM says 400,
 // and is asked again for PCM (16-bit, 24 kHz unless it says otherwise).
 // No voice: the model's own default.
 export async function openRouterSpeech(apiKey: string, text: string, model: string, voice: string | undefined, fetchImpl: FetchLike = fetch as unknown as FetchLike): Promise<SpeechAudio> {
   let first: SpeechError | null = null;
-  for (const format of ['mp3', 'pcm'] as const) {
+  for (const format of (pcmOnly.has(model) ? ['pcm'] : ['mp3', 'pcm']) as ('mp3' | 'pcm')[]) {
     const res = await fetchImpl(OPENROUTER_SPEECH_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -341,8 +346,10 @@ export async function openRouterSpeech(apiKey: string, text: string, model: stri
     });
     if (!res.ok) {
       const error = failure(res.status, await res.text(), 'OpenRouter voice');
-      if (res.status === 400 && format === 'mp3') { first = error; continue; }
-      throw first || error;
+      if (res.status === 400 && format === 'mp3') { first = error; pcmOnly.add(model); continue; }
+      // The PCM answer's own reason (a rate limit, a busy provider): the
+      // refused MP3 was shown instead, which said nothing of what went wrong.
+      throw error;
     }
     const type = (res.headers?.get('content-type') || (format === 'mp3' ? 'audio/mpeg' : 'audio/pcm')).toLowerCase();
     if (type.includes('json')) throw new SpeechError('OpenRouter voice: the answer had no audio', 502);

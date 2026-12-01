@@ -9,6 +9,9 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.35.2] - 2026-12-01 - Saving the AI Voice Goes On
+- **Saving a section's voice no longer stops halfway:** With a voice that makes no MP3 (Gemini's voices on OpenRouter), every piece was asked twice, and when the service refused one for a moment after several pieces (too many requests at once), the save stopped with a message about MP3 that said nothing of the real reason. Now such a voice is asked once per piece in the format it makes, a passing refusal is waited out and the same piece tried again (up to three times, with a note while it waits), and a lasting error shows its own reason. Pieces already saved stay; pressing again goes on from where it stopped.
+
 ## [7.35.1] - 2026-11-30 - Light on the Server
 - **The app opens when the server cannot answer:** On 2026-11-30 the app's online storage was suspended for using up its monthly allowance, and the app opened on the sign-in page. Now, when the server cannot answer, the app opens on this device's own books and cards, says that the server is not answering, and syncs once it is back. Only a real "sign in again" signs you out.
 - **Far less traffic per sync:** Every sync read your whole account (1.2 MB) from the storage, twice (once only to check that the account exists), and wrote it back when something changed. The account is now stored compressed (about a quarter of the size), the check reads nothing of it, and a sync with nothing new is answered from a few bytes.
