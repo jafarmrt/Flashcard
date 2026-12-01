@@ -333,8 +333,14 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
       const res = await prefetchSpeechTexts(
         piecesToSave,
         settings,
-        (done, total) => setPrefetchProgress({ done, total, label }),
+        (done, total) => { setPrefetchProgress({ done, total, label }); setPrefetchFeedback(null); },
         controller.signal,
+        // A passing refusal (too many requests at once, a busy service):
+        // said while the save waits to try the piece again.
+        ms => {
+          setPrefetchFeedback(`سرویس صدا لحظه‌ای جواب نداد؛ ${fa(Math.round(ms / 1000))} ثانیهٔ دیگر همین تکه دوباره امتحان می‌شود…`);
+          return new Promise(resolve => setTimeout(resolve, ms));
+        },
       );
       setCacheRefreshTick(t => t + 1);
       if (!controller.signal.aborted) {

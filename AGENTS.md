@@ -198,6 +198,15 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.35.2 (the user's screenshot: "OpenRouter voice (400): response_format
+  mp3 is not supported ... Supported: pcm, wav" after a few pieces of
+  «ذخیرهٔ صدای این بخش»): server/speech `openRouterSpeech` remembers
+  models that refused MP3 (`pcmOnly`) and throws the PCM attempt's own
+  error (it threw the MP3 refusal); services/aiSpeech
+  `prefetchSpeechTexts` retries a piece on `isPassingSpeechError` (429,
+  408, 5xx, network) after `SPEECH_RETRY_WAITS_MS`, with DrivingView
+  saying it waits.
+
 - 7.35.1 (2026-11-30: Upstash suspended the free database for its
   10 GB monthly bandwidth; every sync GET the whole 1.2 MB record twice,
   keys-sync and auth-session read it only to check the account exists,

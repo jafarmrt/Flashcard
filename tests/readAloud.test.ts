@@ -304,6 +304,28 @@ test('OpenRouter voice: a model without MP3 is asked for PCM; a wrong key is not
   assert.equal(n, 1);
 });
 
+test('OpenRouter voice: a model without MP3 is asked for PCM at once next time, and a PCM failure says its own reason', async () => {
+  const formats: string[] = [];
+  const pcmFirst = async (_url: string, init: any) => {
+    const body = JSON.parse(init.body);
+    formats.push(body.response_format);
+    return body.response_format === 'mp3'
+      ? reply(400, { error: { message: 'response_format "mp3" is not supported by this provider. Supported: pcm, wav' } })
+      : audioReply('audio/pcm', [0, 0]);
+  };
+  await openRouterSpeech('key', 'One.', 'google/tts-a', 'Leda', pcmFirst);
+  await openRouterSpeech('key', 'Two.', 'google/tts-a', 'Leda', pcmFirst);
+  assert.deepEqual(formats, ['mp3', 'pcm', 'pcm']);
+
+  await assert.rejects(
+    openRouterSpeech('key', 'Three.', 'google/tts-b', 'Leda', async (_url: string, init: any) =>
+      JSON.parse(init.body).response_format === 'mp3'
+        ? reply(400, { error: { message: 'mp3 is not supported' } })
+        : reply(429, { error: { message: 'Rate limit exceeded' } })),
+    (e: unknown) => e instanceof SpeechError && e.status === 429 && /Rate limit/.test(e.message) && !/mp3/.test(e.message),
+  );
+});
+
 test('OpenRouter speech models: prices, free ones and voices', () => {
   const models = speechModels({ data: [
     { id: 'hexgrad/kokoro-82m', name: 'Kokoro', pricing: { prompt: '0.00000062' }, supported_voices: ['af_heart', { id: 'am_adam' }] },
@@ -314,4 +336,15 @@ test('OpenRouter speech models: prices, free ones and voices', () => {
   assert.equal(models[1].voices, undefined);
   assert.equal(cleanOpenRouterName('fish-audio/s2.1-pro-free:free', 'x'), 'fish-audio/s2.1-pro-free:free');
   assert.equal(cleanOpenRouterName('a b', 'x'), 'x');
+});
+
+test('saving a section\'s voice waits and tries a piece again after a passing failure, and stops on a lasting one', async () => {
+  const { isPassingSpeechError } = await import('../services/aiSpeech');
+  const { ProxyError } = await import('../services/apiService');
+  assert.ok(isPassingSpeechError(new ProxyError('Rate limit exceeded', 429)));
+  assert.ok(isPassingSpeechError(new ProxyError('busy', 503)));
+  assert.ok(isPassingSpeechError(new ProxyError('timeout', 408)));
+  assert.ok(isPassingSpeechError(new TypeError('Failed to fetch')));
+  assert.ok(!isPassingSpeechError(new ProxyError('wrong key', 401)));
+  assert.ok(!isPassingSpeechError(new ProxyError('refused', 400)));
 });

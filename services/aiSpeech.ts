@@ -258,11 +258,23 @@ export async function countCachedSpeechForSettings(
 
 // Pre-generates and saves AI audio for a list of pieces or texts (one section or an
 // entire chapter) sequentially, skipping pieces already stored in speechCache.
+// A failure that passes by itself: a rate limit, a busy or slow service, a
+// dropped connection. A wrong key or a refused request does not.
+export const isPassingSpeechError = (error: unknown): boolean =>
+  error instanceof TypeError
+  || (error instanceof ProxyError && (error.status === 429 || error.status === 408 || error.status >= 500));
+
+// Waits before trying a piece again: a whole chapter is many requests in a
+// row, and a voice service that limits requests per minute refused one
+// after some pieces; the save stopped there.
+export const SPEECH_RETRY_WAITS_MS = [5_000, 15_000, 30_000];
+
 export async function prefetchSpeechTexts(
   items: readonly (string | Piece)[],
   settings: Partial<Settings>,
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
 ): Promise<{ saved: number; total: number }> {
   const provider = speechProvider(settings);
   const prepared = pieceCacheInputs(items, provider);
@@ -270,7 +282,15 @@ export async function prefetchSpeechTexts(
   onProgress?.(0, prepared.length);
   for (const piece of prepared) {
     if (signal?.aborted) break;
-    await aiSpeechWithMeta(piece.text, settings, false, piece.directed);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await aiSpeechWithMeta(piece.text, settings, false, piece.directed);
+        break;
+      } catch (error) {
+        if (signal?.aborted || attempt >= SPEECH_RETRY_WAITS_MS.length || !isPassingSpeechError(error)) throw error;
+        await wait(SPEECH_RETRY_WAITS_MS[attempt]);
+      }
+    }
     done++;
     onProgress?.(done, prepared.length);
   }
