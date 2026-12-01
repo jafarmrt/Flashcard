@@ -348,3 +348,33 @@ test('saving a section\'s voice waits and tries a piece again after a passing fa
   assert.ok(!isPassingSpeechError(new ProxyError('wrong key', 401)));
   assert.ok(!isPassingSpeechError(new ProxyError('refused', 400)));
 });
+
+test('voice requests go out spaced, slow down after a refusal and speed up again', async () => {
+  const { SpeechPacer, SPEECH_MIN_GAP_MS, SPEECH_MAX_GAP_MS } = await import('../services/aiSpeech');
+  let now = 0;
+  const waits: number[] = [];
+  const pacer = new SpeechPacer(() => now, async ms => { waits.push(ms); });
+  // Three requests made at once: the first goes at once, the others one gap apart.
+  await Promise.all([pacer.turn(), pacer.turn(), pacer.turn()]);
+  assert.deepEqual(waits, [SPEECH_MIN_GAP_MS, 2 * SPEECH_MIN_GAP_MS]);
+
+  // A refusal doubles the gap and holds the next request back by it.
+  now = 10_000;
+  pacer.refused();
+  assert.equal(pacer.gapMs, 2 * SPEECH_MIN_GAP_MS);
+  waits.length = 0;
+  await pacer.turn();
+  assert.deepEqual(waits, [2 * SPEECH_MIN_GAP_MS]);
+  for (let i = 0; i < 10; i++) pacer.refused();
+  assert.equal(pacer.gapMs, SPEECH_MAX_GAP_MS, 'never more than the cap');
+
+  // Answers bring it down again, never below the start.
+  for (let i = 0; i < 40; i++) pacer.answered();
+  assert.equal(pacer.gapMs, SPEECH_MIN_GAP_MS);
+
+  // A request long after the last one does not wait.
+  now = 1_000_000;
+  waits.length = 0;
+  await pacer.turn();
+  assert.deepEqual(waits, []);
+});

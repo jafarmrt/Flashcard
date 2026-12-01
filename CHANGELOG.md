@@ -9,6 +9,9 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.35.3] - 2026-12-01 - The AI Voice, at an Even Pace
+- **Requests to the voice service go out spaced:** Saving a section or a chapter, reading aloud, driving mode and making a podcast file sent their requests to the AI voice as fast as each answer came back, until the service refused one for asking too often. Now they go out at least a second and a half apart; when the service still says "too many", the gap doubles (up to 20 seconds) and comes down again little by little while it answers. A chapter takes a little longer to save and no longer stops halfway. Pieces already on the device play at once, without waiting.
+
 ## [7.35.2] - 2026-12-01 - Saving the AI Voice Goes On
 - **Saving a section's voice no longer stops halfway:** With a voice that makes no MP3 (Gemini's voices on OpenRouter), every piece was asked twice, and when the service refused one for a moment after several pieces (too many requests at once), the save stopped with a message about MP3 that said nothing of the real reason. Now such a voice is asked once per piece in the format it makes, a passing refusal is waited out and the same piece tried again (up to three times, with a note while it waits), and a lasting error shows its own reason. Pieces already saved stay; pressing again goes on from where it stopped.
 

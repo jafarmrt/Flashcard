@@ -133,6 +133,51 @@ const cachePayloadFor = (
   return cleanText;
 };
 
+// --- Pacing ---
+//
+// Requests to a voice service go out spaced, not as fast as the last one
+// came back: OpenRouter and Gemini limit requests per minute, and saving a
+// chapter sent dozens in a row until one was refused (2026-12-01). Each
+// service starts at SPEECH_MIN_GAP_MS between requests; a refusal (429)
+// doubles the gap, and each answer brings it down a little again, so the
+// pace settles just under what the service allows. Played-from-cache
+// pieces are not requests and do not wait.
+export const SPEECH_MIN_GAP_MS = 1_500;
+export const SPEECH_MAX_GAP_MS = 20_000;
+
+export class SpeechPacer {
+  gapMs = SPEECH_MIN_GAP_MS;
+  private nextAt = 0;
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  ) {}
+
+  // Waits for this request's turn; requests made together go one gap apart.
+  async turn(): Promise<void> {
+    const now = this.now();
+    const at = Math.max(now, this.nextAt);
+    this.nextAt = at + this.gapMs;
+    if (at > now) await this.sleep(at - now);
+  }
+
+  refused(): void {
+    this.gapMs = Math.min(SPEECH_MAX_GAP_MS, this.gapMs * 2);
+    this.nextAt = Math.max(this.nextAt, this.now() + this.gapMs);
+  }
+
+  answered(): void {
+    this.gapMs = Math.max(SPEECH_MIN_GAP_MS, Math.round(this.gapMs * 0.85));
+  }
+}
+
+const pacers = new Map<string, SpeechPacer>();
+const pacerFor = (provider: string): SpeechPacer => {
+  let pacer = pacers.get(provider);
+  if (!pacer) pacers.set(provider, (pacer = new SpeechPacer()));
+  return pacer;
+};
+
 export async function aiSpeechWithMeta(
   text: string,
   settings: Partial<Settings>,
@@ -166,7 +211,9 @@ export async function aiSpeechWithMeta(
   }
 
   const task = (async (): Promise<Blob> => {
+    const pacer = pacerFor(provider);
     try {
+      await pacer.turn();
       const res = await callProxy('ai-speech', {
         text: cleanText || '…',
         provider,
@@ -179,11 +226,13 @@ export async function aiSpeechWithMeta(
             : geminiAudioOptions(settings as Settings).customApiKey,
       });
       if (!res?.data) throw new ProxyError(`${service} voice: no audio came back`, 502);
+      pacer.answered();
       const { bytes, type } = audioBytes(res.data, res.mimeType, res.sampleRate);
       logUsage({ service, task: 'speech', ok: true, model });
       if (key) await saveSpeech(key, bytes, type);
       return new Blob([bytes as BlobPart], { type });
     } catch (error) {
+      if (error instanceof ProxyError && error.status === 429) pacer.refused();
       logUsage({
         service,
         task: 'speech',
