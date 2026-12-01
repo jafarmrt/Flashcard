@@ -198,6 +198,13 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.35.3 (the user asked that OpenRouter be asked "little by little"):
+  services/aiSpeech `SpeechPacer` (one per provider, in
+  `aiSpeechWithMeta`, so every voice request: saves, driving, read
+  aloud, podcast file) spaces requests `SPEECH_MIN_GAP_MS` (1.5 s) apart,
+  doubles the gap on a 429 up to `SPEECH_MAX_GAP_MS` (20 s) and shrinks it
+  ×0.85 per answer; cache hits do not wait.
+
 - 7.35.2 (the user's screenshot: "OpenRouter voice (400): response_format
   mp3 is not supported ... Supported: pcm, wav" after a few pieces of
   «ذخیرهٔ صدای این بخش»): server/speech `openRouterSpeech` remembers
