@@ -198,6 +198,28 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.36.0 (the user asked for PDF books, text PDFs first, with the text
+  cleaned of page numbers and the like): pdfjs-dist 6.5.438 (pinned;
+  loaded only when a PDF is picked: services/pdfImport `readPdf`, worker
+  via `?url`, declared in vite-env.d.ts) gives items per page; pure
+  services/pdfText does the rest (tests/pdfText.test.ts): `linesOfItems`
+  (rows by baseline, raised/small note markers dropped, ligatures and
+  U+2010/U+2011 hyphens normalized, a line-end soft hyphen kept for
+  `joinLines`; `columnGutter` reads two-column pages left then right),
+  `withoutPageFurniture` (page numbers and lines repeated at page edges on
+  `REPEATS` pages, numbers ignored; "Chapter N" only when the exact line
+  repeats; footnotes = smaller lines under the last body line; lines
+  ≥ 1.15 × body size are never removed), `pdfParagraphs` (book-wide line
+  gap, indents, short sentence-ending lines, headings ≥ 1.2 × body,
+  paragraphs run over pages unless a sentence ended and the next page does
+  not go on in lower case), `pdfToSource` (page range, chapters from
+  bookmarks `chaptersFromMarks` (a title line equal to the chapter's name
+  is dropped) or `splitTextIntoChapters`, `looksScanned` →
+  `PdfImportError`). AddSourceForm: progress per page, a page range,
+  a sample of the cleaned text. e2e/pdf.spec.ts uses a hand-made PDF
+  (e2e/pdfFixture `makePdf`) and one printed by Chromium (`page.pdf`).
+  Not yet: scanned PDFs (OCR).
+
 - 7.35.3 (the user asked that OpenRouter be asked "little by little"):
   services/aiSpeech `SpeechPacer` (one per provider, in
   `aiSpeechWithMeta`, so every voice request: saves, driving, read
