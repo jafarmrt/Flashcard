@@ -1,7 +1,7 @@
 {
   "name": "lingua-cards",
   "private": true,
-  "version": "7.35.3",
+  "version": "7.36.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -25,6 +25,7 @@
     "dexie": "^4.0.7",
     "dotenv": "^18.0.5",
     "express": "^5.2.1",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "webworker": "^0.8.4"

@@ -3,6 +3,7 @@ import type { SourceKind } from '../types';
 import { callProxy } from '../services/apiService';
 import { importArticle, importEpub, ImportedSource, importPlainText, importSubtitles, isSubtitleText, splitLongChapters, splitTextIntoChapters, suggestedChapter } from '../services/importers';
 import { splitIntoChunks, wordCount } from '../services/textChunker';
+import { pdfToSource, type PdfBook } from '../services/pdfText';
 import { fa, Icon } from './common/ui';
 
 type Tab = 'paste' | 'file' | 'link';
@@ -28,6 +29,9 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportedSource | null>(null);
   const [include, setInclude] = useState<boolean[]>([]);
+  // A PDF read, kept to cut again with another range of pages.
+  const [pdf, setPdf] = useState<{ book: PdfBook; name: string; from: number; to: number } | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
 
   const words = wordCount(text);
   const sections = useMemo(() => (words > 0 ? splitIntoChunks(text).length : 0), [text, words]);
@@ -48,12 +52,14 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
       setError((e as Error).message || 'خواندن ناموفق بود.');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
   const add = (source: ImportedSource) => run(async () => {
     if (await onAdd(source)) {
       setPreview(null);
+      setPdf(null);
       setText('');
       setTitle('');
       setUrl('');
@@ -67,10 +73,32 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
     else add(source);
   };
 
+  // A PDF's text, read here with pdf.js (loaded only now) and cleaned of
+  // page numbers, running headers and footnotes (services/pdfText).
+  const readPdfFile = async (file: File) => {
+    const { readPdf } = await import('../services/pdfImport');
+    let book: PdfBook;
+    try {
+      book = await readPdf(await file.arrayBuffer(), (done, total) => setProgress(`صفحهٔ ${fa(done)} از ${fa(total)}`));
+    } catch (e) {
+      const name = (e as Error)?.name || '';
+      if (name === 'PasswordException') throw new Error('این PDF رمز دارد؛ نسخهٔ بی‌رمزش را بیاور.');
+      if (name === 'InvalidPDFException') throw new Error('این فایل PDF سالم نیست یا PDF نیست.');
+      throw e;
+    }
+    const name = file.name.replace(/\.pdf$/i, '').replace(/[._]+/g, ' ').trim();
+    const source = pdfToSource(book, name);
+    setPdf({ book, name, from: 1, to: book.pages.length });
+    show(source);
+  };
+
   const pickFile = (file: File | undefined) => {
     if (!file) return;
+    setPdf(null);
     run(async () => {
-      if (/\.epub$/i.test(file.name) || file.type === 'application/epub+zip') {
+      if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+        await readPdfFile(file);
+      } else if (/\.epub$/i.test(file.name) || file.type === 'application/epub+zip') {
         const book = await importEpub(await file.arrayBuffer());
         show({ ...book, title: book.title || file.name.replace(/\.epub$/i, '') });
       } else if (/\.(srt|vtt)$/i.test(file.name) || isSubtitleText((await file.text()).slice(0, 2000))) {
@@ -94,7 +122,7 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
     return (
       <section className="bg-white dark:bg-slate-800 rounded-3xl p-5 flex flex-col gap-4" aria-label="پیش‌نمایش">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setPreview(null)} aria-label="برگشت" className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700"><Icon.Back /></button>
+          <button type="button" onClick={() => { setPreview(null); setPdf(null); }} aria-label="برگشت" className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700"><Icon.Back /></button>
           <h2 className="font-bold text-ink dark:text-white">پیش از افزودن، نگاهی بینداز</h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
@@ -113,6 +141,39 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
             </select>
           </label>
         </div>
+        {pdf && (
+          <div className="flex flex-col gap-2 rounded-2xl bg-slate-50 dark:bg-slate-900/40 p-3">
+            <p className="text-sm text-ink-muted dark:text-slate-400">
+              از {fa(pdf.book.pages.length)} صفحهٔ PDF، شمارهٔ صفحه‌ها، سرصفحه‌ها و پانویس‌ها کنار رفت. اگر مقدمه یا نمایه را نمی‌خواهی، بازهٔ صفحه‌ها را کوتاه کن.
+            </p>
+            <div className="flex flex-wrap items-end gap-2 text-sm">
+              <label className="flex flex-col gap-1">
+                <span className="text-ink-muted dark:text-slate-400">از صفحهٔ</span>
+                <input type="number" inputMode="numeric" min={1} max={pdf.book.pages.length} value={pdf.from}
+                  onChange={e => setPdf({ ...pdf, from: Number(e.target.value) || 1 })} className={`${inputClass} w-24`} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-ink-muted dark:text-slate-400">تا صفحهٔ</span>
+                <input type="number" inputMode="numeric" min={1} max={pdf.book.pages.length} value={pdf.to}
+                  onChange={e => setPdf({ ...pdf, to: Number(e.target.value) || pdf.book.pages.length })} className={`${inputClass} w-24`} />
+              </label>
+              <button type="button" disabled={busy}
+                onClick={() => run(async () => {
+                  const next = pdfToSource(pdf.book, pdf.name, { from: pdf.from, to: pdf.to });
+                  show({ ...next, title: preview.title.trim() || next.title, ...(preview.author ? { author: preview.author } : {}) });
+                })}
+                className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold disabled:opacity-40">
+                همین صفحه‌ها
+              </button>
+            </div>
+            {chosen[0] && (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-ink-muted dark:text-slate-400">آغاز متن، پالایش‌شده:</span>
+                <p dir="ltr" className="font-read text-sm leading-7 text-ink dark:text-slate-200 line-clamp-6 whitespace-pre-line">{chosen[0].text.slice(0, 700)}</p>
+              </div>
+            )}
+          </div>
+        )}
         {preview.chapters.length > 1 && (
           <div className="flex flex-col gap-2">
             <div className="flex justify-between items-center text-sm">
@@ -134,7 +195,7 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
             </ol>
           </div>
         )}
-        {preview.chapters.length === 1 && (
+        {preview.chapters.length === 1 && !pdf && (
           <p dir="ltr" className="font-read text-sm leading-7 text-ink-muted dark:text-slate-300 line-clamp-4 bg-slate-50 dark:bg-slate-900/40 rounded-2xl p-3">{preview.chapters[0].text.slice(0, 600)}</p>
         )}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -196,9 +257,9 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
         <div className="flex flex-col gap-3">
           <label className={`flex flex-col items-center justify-center gap-2 min-h-[140px] rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 cursor-pointer hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-slate-700/40 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
             <Icon.Upload />
-            <span className="font-bold text-ink dark:text-white">{busy ? 'در حال خواندن فایل…' : 'انتخاب فایل EPUB، TXT یا زیرنویس (SRT، VTT)'}</span>
-            <span className="text-xs text-ink-muted dark:text-slate-400">فصل‌ها از فهرست خود کتاب خوانده می‌شوند؛ زیرنویس فیلم یا سریال بی زمان‌ها و شماره‌ها مثل یک متن خوانده می‌شود. فایل از این دستگاه بیرون نمی‌رود.</span>
-            <input type="file" accept=".epub,.txt,.srt,.vtt,application/epub+zip,text/plain,text/vtt" className="sr-only" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
+            <span className="font-bold text-ink dark:text-white">{busy ? `در حال خواندن فایل…${progress ? ` ${progress}` : ''}` : 'انتخاب فایل PDF، EPUB، TXT یا زیرنویس (SRT، VTT)'}</span>
+            <span className="text-xs text-ink-muted dark:text-slate-400">فصل‌ها از فهرست خود کتاب خوانده می‌شوند. از PDF فقط متن برداشته می‌شود، بی شمارهٔ صفحه، سرصفحه و پانویس؛ PDF باید متنی باشد (متنش قابل انتخاب باشد، نه عکس اسکن‌شده). زیرنویس فیلم یا سریال بی زمان‌ها و شماره‌ها مثل یک متن خوانده می‌شود. فایل از این دستگاه بیرون نمی‌رود.</span>
+            <input type="file" accept=".pdf,.epub,.txt,.srt,.vtt,application/pdf,application/epub+zip,text/plain,text/vtt" className="sr-only" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
         </div>
       )}
