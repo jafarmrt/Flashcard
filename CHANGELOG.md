@@ -9,6 +9,14 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.36.4] - 2026-12-22 - Lighter Sync, More of the Book on the Screen
+- **Far less data while driving and in lessons:** Every small step (a card rated, thirty seconds of a book heard) started a sync that read and wrote the whole account. During a sitting (reading, review, lesson, driving) changes now wait on the device and go together every five minutes, and at once when you leave the screen or the app.
+- **More text on each screen of the reader:** Lines stood far apart to leave room for the meanings above words. They are closer now, with the same type size and the meanings still clear of the line above, and the page's side margins are smaller on the phone.
+- **Start buttons in reach:** The start button of driving mode, the podcast and a lesson was one to two screens down. It now stays at the bottom of the screen while the choices scroll behind it.
+- **The podcast says why:** When the AI does not write an episode the reason is shown, over the button, and trying again no longer leaves another copy of the same short episode in the list.
+- **Books from Project Gutenberg** come in without the site's notice and its long licence at the end, with the book's own title.
+- **Small things:** The installed app's top bar has the app's green instead of the old purple, and the text of the upload box keeps clear of its edges.
+
 ## [7.36.3] - 2026-12-22 - PDF Chapters as in the Book
 - **A chapter's big first letter no longer mixes up its lines:** In many printed books the first letter of a chapter is two or three lines tall. The lines beside it were read as one, word by word mixed («Mmornings, save upon those…»). The letter now goes back to its word and every line stays whole.
 - **The real chapters of a book in parts:** A PDF whose contents list parts with chapters under them came in as a few huge "chapters" (a 350-page book as nine, one of them over a hundred sections). A long part is now divided by the chapters listed under it, and a chapter that begins in the middle of a page begins there.

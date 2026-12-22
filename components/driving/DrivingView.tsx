@@ -1662,7 +1662,7 @@ export const DrivingView: React.FC<DrivingViewProps> = ({
             onClick={() => {
               void startSession();
             }}
-            className="w-full min-h-[60px] rounded-2xl bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white font-extrabold text-lg flex items-center justify-center gap-2.5 transition-colors"
+            className="sticky z-10 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg w-full min-h-[60px] rounded-2xl bg-brand-600 hover:bg-brand-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-extrabold text-lg flex items-center justify-center gap-2.5 transition-colors"
           >
             <Icon.Headphones size={22} />
             <span>

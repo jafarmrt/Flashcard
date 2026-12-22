@@ -1762,7 +1762,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
           )}
         </div>
 
-        <div className="rounded-2xl bg-stone-50 dark:bg-slate-900/60 p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="rounded-2xl bg-stone-50 dark:bg-slate-900/60 p-4">
           <div className="flex flex-col gap-1 text-sm">
             <p className="font-bold text-ink dark:text-white">
               برنامهٔ {blueprint.titleFa} ({fa(availableCount)} واژه
@@ -1772,15 +1772,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
               {blueprint.stageSummaryFa} · ثبت خودکار در تاریخ {formatLessonDayFa(today, today)}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={availableCount === 0}
-            onClick={() => void startNewLesson(selectedDuration)}
-            className="min-h-[52px] px-7 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-extrabold text-base disabled:opacity-40 whitespace-nowrap transition-colors"
-          >
-            شروع و ثبت آموزش ({fa(selectedDuration)} دقیقه)
-          </button>
         </div>
+        {/* In reach from the top of the screen: the choices above have
+            defaults, so most lessons start without reading them. */}
+        <button
+          type="button"
+          disabled={availableCount === 0}
+          onClick={() => void startNewLesson(selectedDuration)}
+          className="sticky z-10 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-6 shadow-lg sm:self-start min-h-[52px] px-7 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-extrabold text-base disabled:bg-stone-300 dark:disabled:bg-slate-600 whitespace-nowrap transition-colors"
+        >
+          شروع و ثبت آموزش ({fa(selectedDuration)} دقیقه)
+        </button>
       </section>
 
       <section aria-label="جلسه‌های آموزشی ثبت‌شده" className="flex flex-col gap-4">

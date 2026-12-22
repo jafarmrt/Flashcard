@@ -1,4 +1,4 @@
-import { expect, openTab, register, seedDueCards, test, watchErrors, WORDS } from './helpers';
+import { expect, expectOnScreen, openTab, register, seedDueCards, test, watchErrors, WORDS } from './helpers';
 
 test('a podcast episode is written from the cards in three parts, plays in English with the Persian meaning when asked, and can be paused and skipped', async ({ page }) => {
   // The device's speech, faked: each piece "takes" 150 ms and is recorded.
@@ -42,6 +42,8 @@ test('a podcast episode is written from the cards in three parts, plays in Engli
   await page.locator('main').getByText('پادکست واژه‌ها', { exact: true }).first().tap();
   await page.getByRole('button', { name: /گفت‌وگوی دو نفره/ }).tap();
   await page.getByText('معنی فارسی بعد از هر واژه').tap();
+  // At hand without scrolling: the choices above it have defaults.
+  await expectOnScreen(page.getByRole('button', { name: 'ساخت قسمت تازه' }));
   await page.getByRole('button', { name: 'ساخت قسمت تازه' }).tap();
   await expect(page.getByText(/قسمت تازه آماده است/)).toBeVisible();
   expect(prompts).toHaveLength(3);

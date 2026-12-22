@@ -72,10 +72,25 @@ export const splitLongChapters = (chapters: ChapterInput[], maxWords = MAX_CHAPT
   return out;
 };
 
-export const importPlainText = (text: string, title = '', kind: SourceKind = 'text'): ImportedSource => {
+// A Project Gutenberg book carries the site's licence (about 3,000 words) in
+// the last chapter and a note before the first: only what lies between its
+// own two marker lines is the book.
+export const withoutGutenbergNotice = (text: string): string => {
+  const start = /^.*\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG.*$/im.exec(text);
+  const from = start ? start.index + start[0].length : 0;
+  const end = /^.*(?:\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG|End of (?:the )?Project Gutenberg(?:'|’)?s? ).*$/im.exec(text.slice(from));
+  if (!start && !end) return text;
+  // The volunteers' line right after the marker ("Produced by …").
+  return text.slice(from, end ? from + end.index : undefined).trim().replace(/^Produced by .*(?:\r?\n.*\S.*)*/i, '').trim();
+};
+
+export const importPlainText = (raw: string, title = '', kind: SourceKind = 'text'): ImportedSource => {
+  const text = withoutGutenbergNotice(raw);
   const lines = text.trim().split('\n');
-  // A .txt book often starts with its title on the first line.
-  const guessed = title || (lines[0] && lines[0].length <= 80 && lines.length > 3 ? lines[0].trim() : '');
+  // A .txt book often starts with its title on the first line; Project
+  // Gutenberg names it in the note before the book.
+  const named = text === raw ? '' : (/^Title:[ \t]*(.+)$/m.exec(raw.slice(0, 3000))?.[1] || '').trim();
+  const guessed = title || named || (lines[0] && lines[0].length <= 80 && lines.length > 3 ? lines[0].trim() : '');
   return { kind, title: guessed, chapters: splitLongChapters(splitTextIntoChapters(text)) };
 };
 
@@ -284,7 +299,7 @@ export const importEpub = async (buffer: ArrayBuffer): Promise<ImportedSource> =
     const body = byLocalName(doc, 'body')[0] || doc.documentElement;
     const heading = byLocalName(body, 'h1')[0] || byLocalName(body, 'h2')[0];
     const tocTitle = titles.get(path);
-    const text = htmlToText(body);
+    const text = withoutGutenbergNotice(htmlToText(body));
     if (!text) continue;
     if (tocTitle || chapters.length === 0 || titles.size === 0) {
       chapters.push({ title: tocTitle || blockText(heading || body).slice(0, 80) || `Section ${pageNumber}`, text });

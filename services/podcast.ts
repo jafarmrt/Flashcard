@@ -266,6 +266,7 @@ export const generatePodcastEpisode = async (opts: {
   id: string;
   now?: Date;
   onPart?: (done: number, total: number) => void;
+  onFail?: (error: unknown) => void; // a part the AI did not write, and why
 }): Promise<PodcastEpisode | null> => {
   const cards = opts.cards.filter(c => c.front.trim() && c.back.trim());
   if (cards.length === 0) return null;
@@ -293,8 +294,9 @@ export const generatePodcastEpisode = async (opts: {
       segments.push({ kind: 'section', title: plans[part].title }, ...parsed.segments);
       const said = parsed.segments.filter(s => s.kind === 'say').map(s => (s as { text: string }).text).join(' ');
       before = `${before} ${said}`.trim().slice(-1500);
-    } catch {
+    } catch (error) {
       // This part is left out; the next may still come.
+      opts.onFail?.(error);
     }
   }
   opts.onPart?.(plans.length, plans.length);
@@ -311,6 +313,15 @@ export const generatePodcastEpisode = async (opts: {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+};
+
+// An episode made without the AI from the same words as one already in the
+// list takes its place: each try while the AI was down used to leave one more
+// copy.
+export const sameOfflineEpisode = (list: PodcastEpisode[], made: PodcastEpisode): PodcastEpisode | undefined => {
+  if (made.byAi) return undefined;
+  const key = (e: PodcastEpisode) => (e.words || []).map(w => w.cardId).sort().join(',');
+  return list.find(e => !e.isDeleted && !e.byAi && key(e) === key(made));
 };
 
 // --- Playback -----------------------------------------------------------------

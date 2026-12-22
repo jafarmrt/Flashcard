@@ -14,6 +14,7 @@ import {
   cardsForPodcastSource,
   estimatedMinutes,
   generatePodcastEpisode,
+  sameOfflineEpisode,
   guestVoice,
   nextPodcastReplacement,
   pickPodcastWords,
@@ -26,6 +27,7 @@ import {
   type PodcastWordSource,
 } from '../../services/podcast';
 import { liveEpisodes } from '../../services/podcastStore';
+import { describeError } from '../../services/errorText';
 import { heardToday } from '../../services/heardToday';
 import { deleteEpisodeAudio, hasEpisodeAudio, readEpisodeAudio, renderEpisodeAudio, saveEpisodeAudio } from '../../services/podcastAudio';
 import type { ReadAloudVoice } from '../../services/readAloud';
@@ -288,6 +290,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     }
     setMessage('');
     setMaking({ done: 0, total: 3 });
+    let failure: unknown = null;
     try {
       const episode = await generatePodcastEpisode({
         scenario,
@@ -298,16 +301,18 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
         id: crypto.randomUUID(),
         generate: async prompt => (await aiGenerate(aiOptions, { contents: prompt }, 'practice')).text,
         onPart: (done, total) => setMaking({ done, total }),
+        onFail: error => { failure = error; },
       });
       if (!episode) {
         setMessage('ساختن قسمت ممکن نشد.');
         return;
       }
-      await onSaveEpisode(episode);
+      const before = sameOfflineEpisode(list, episode);
+      if (!before) await onSaveEpisode(episode);
       setMessage(
         episode.byAi
           ? `قسمت تازه آماده است: حدود ${fa(estimatedMinutes(podcastSteps(episode, { persian })))} دقیقه.`
-          : 'هوش مصنوعی جواب نداد؛ یک قسمت کوتاه از خود کارت‌ها ساخته شد.',
+          : `هوش مصنوعی قسمت را ننوشت${failure ? ` (\u2068${describeError(failure)}\u2069)` : ''}؛ ${before ? 'قسمت کوتاهی که پیش‌تر از همین کارت‌ها ساخته شده در فهرست هست.' : 'یک قسمت کوتاه از خود کارت‌ها ساخته شد.'}`,
       );
     } catch (error) {
       console.error('Making a podcast episode failed:', error);
@@ -735,21 +740,25 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               <span className="text-xs text-slate-400">دو صدای جدا فقط با Gemini</span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => void make()}
-            disabled={!!making || selectedCards.length === 0}
-            className="min-h-[56px] rounded-2xl bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-lg disabled:opacity-50 transition-colors"
-          >
-            {making
-              ? `در حال نوشتن بخش ${fa(Math.min(making.done + 1, making.total))} از ${fa(making.total)}…`
-              : 'ساخت قسمت تازه'}
-          </button>
-          {message && (
-            <p role="status" className="text-sm text-slate-300">
-              {message}
-            </p>
-          )}
+          {/* In reach from the top of the screen, with what came of it: said
+              under the button, a failure was off the screen. */}
+          <div className="sticky z-10 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] flex flex-col gap-2">
+            {message && (
+              <p role="status" className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-slate-200">
+                {message}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void make()}
+              disabled={!!making || selectedCards.length === 0}
+              className="shadow-lg min-h-[56px] rounded-2xl bg-brand-600 hover:bg-brand-500 text-white font-extrabold text-lg disabled:bg-slate-700 disabled:text-slate-400 transition-colors"
+            >
+              {making
+                ? `در حال نوشتن بخش ${fa(Math.min(making.done + 1, making.total))} از ${fa(making.total)}…`
+                : 'ساخت قسمت تازه'}
+            </button>
+          </div>
         </section>
 
         <section className="flex flex-col gap-2">

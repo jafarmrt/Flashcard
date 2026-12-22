@@ -1,4 +1,4 @@
-import { expect, openTab, register, test, watchErrors } from './helpers';
+import { expect, expectOnScreen, openTab, register, test, watchErrors } from './helpers';
 
 const SENTENCES = [
   'The old harbor was quiet at dusk.',
@@ -35,6 +35,8 @@ test('driving mode reads the book sentence by sentence, pauses and resumes at th
 
   await openTab(page, 'من');
   await page.locator('main').getByText('حالت رانندگی', { exact: true }).first().tap();
+  // At hand without scrolling: the choices above it have defaults.
+  await expectOnScreen(page.getByRole('button', { name: /شروع شنیدن/ }));
   await page.getByRole('button', { name: /شروع شنیدن/ }).tap();
 
   await expect.poll(async () => (await spoken()).length).toBeGreaterThanOrEqual(2);
