@@ -124,6 +124,11 @@ export interface Flashcard extends CardExtras {
   lastReviewed?: string; // ISO timestamp
   lapses?: number; // times forgotten after being learned
   leechHelpLapses?: number; // the lapses when a fresh memory aid was last made for it (services/cardExtras)
+
+  // When each part last changed, for merging two devices' copies (services/cardSchedule)
+  contentAt?: string; // ISO: the content, when a schedule change came after it
+  ratedAt?: string; // ISO: the memory state (a rating or its undo)
+  scheduledAt?: string; // ISO: the due date
 }
 
 export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';

@@ -16,6 +16,7 @@ import { fa, Icon, Kbd, StageDots } from './common/ui';
 import { GrammarPractice } from './GrammarPractice';
 import { blankOf, checkCloze, clozeFor, type ClozeResult } from '../services/cloze';
 import { withEditedContent } from '../services/cardRefresh';
+import { reschedule, withNewerSchedule } from '../services/cardSchedule';
 import { applyLeechHelp, LeechHelp, leechHelpFor, needsLeechHelp } from '../services/cardExtras';
 import { cardForTerm, indexCards, type CardIndex } from '../services/cardLookup';
 import { WORD_TOKEN } from '../services/lemma';
@@ -324,6 +325,7 @@ interface Snapshot {
   confirmed: Set<string>;
   logId?: number;
   card?: Flashcard; // the card as it was before this answer
+  moved?: boolean; // the answer changed its schedule
 }
 
 export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit, places, sourceId, aiOptions, onEditCard, onSaveCard, allCards, onQuizHard, onRated, onUndone, finishLabel, logSource = 'review' }) => {
@@ -412,7 +414,8 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
     busy.current = true;
     const snapshot: Snapshot = { queue, index, updated, reviews, firstAnswers, confirmed: new Set(confirmed.current) };
 
-    const next = { ...answerCard(current, rating), updatedAt: new Date().toISOString() };
+    let next = current;
+    let before = current; // the card this answer went over, for undo
     // Saved at once, so closing the app mid-session keeps every answer. The
     // new schedule goes over the stored card, so content filled meanwhile stays.
     // A failed save (full disk, a closed database) leaves the card where it
@@ -422,7 +425,14 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
     try {
       logId = await db.transaction('rw', db.studyHistory, db.flashcards, async () => {
         const stored = await db.flashcards.get(card.id);
-        await db.flashcards.put(stored ? { ...withEditedContent(next, stored), updatedAt: next.updatedAt } : next);
+        const base = stored ? withNewerSchedule(current, stored) : current;
+        before = base;
+        const answered = answerCard(base, rating);
+        // An answer that keeps the schedule (a card not due yet) leaves the
+        // card as it is: marking it changed would let this copy win over a
+        // review or an edit made on another device.
+        next = answered === base ? base : reschedule(base, answered, new Date().toISOString());
+        if (answered !== base) await db.flashcards.put(stored ? reschedule(stored, answered, next.scheduledAt!) : next);
         return await db.studyHistory.add({ uid: crypto.randomUUID(), cardId: card.id, date: dayString(new Date()), rating, source: logSource as 'review' | 'lesson', at: new Date().toISOString() }) as number;
       });
     } catch (error) {
@@ -433,7 +443,7 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
     }
     setSaveError('');
 
-    setHistory(h => [...h.slice(-20), { ...snapshot, logId, card: current }]);
+    setHistory(h => [...h.slice(-20), { ...snapshot, logId, card: before, moved: next !== before }]);
     setUpdated(prev => new Map(prev).set(next.id, next));
     setReviews(v => v + 1);
     if (!firstAnswers.has(card.id)) setFirstAnswers(prev => new Map(prev).set(card.id, rating !== 'AGAIN'));
@@ -466,9 +476,9 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
     try {
       await db.transaction('rw', db.studyHistory, db.flashcards, async () => {
         if (last.logId !== undefined) await db.studyHistory.delete(last.logId);
-        if (last.card) {
+        if (last.card && last.moved) {
           const stored = await db.flashcards.get(last.card.id);
-          await db.flashcards.put({ ...(stored ? withEditedContent(last.card, stored) : last.card), updatedAt: new Date().toISOString() });
+          await db.flashcards.put(reschedule(stored || last.card, last.card, new Date().toISOString()));
         }
       });
     } catch (error) {

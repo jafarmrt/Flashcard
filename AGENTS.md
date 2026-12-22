@@ -198,6 +198,18 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.36.1 (phase 1 of the evaluation of 2026-12-22, see the plan below):
+  public/service-worker.js `savePage` keeps a new page only after every
+  file it names is saved (`saveFiles`; the page lists its lazy screens in
+  `#offline-files`, written by vite.config.ts `offlineFiles`, without
+  pdfjs); the asset cache keeps its name when VERSION changes.
+  services/cardSchedule: a card's content and schedule are merged apart
+  (`mergeCards`, called by rowMerge) by `contentAt` / `ratedAt` /
+  `scheduledAt`; every change of a schedule must go through `reschedule`
+  (StudyView rate and undo, handleQuizMiss, telegram.ts), a content save
+  only moves `updatedAt`. e2e/offline.spec.ts publishes a "next version"
+  behind a small server; e2e/sync.spec.ts has the offline edit.
+
 - 7.36.0 (the user asked for PDF books, text PDFs first, with the text
   cleaned of page numbers and the like): pdfjs-dist 6.5.438 (pinned;
   loaded only when a PDF is picked: services/pdfImport `readPdf`, worker
@@ -493,6 +505,21 @@ the book, progress that means something) shipped in 7.8.0.
 Done in 7.11.0–7.17.0 (above). Not done from the review: a hard limit on
 the server's own GEMINI_API_KEY per account, a separate secret for the key
 vault, and moving the sync loop out of hooks/useAppLogic.ts.
+
+## Plan from the evaluation of 2026-12-22
+
+The user asked for a strict evaluation measured on the running app and
+approved four phases in order (each shown with its test results):
+
+- 1 (7.36.1, done): offline opening, card merge.
+- 2: rating buttons always on the screen (they were 2.3-2.8 screens down on
+  a full card), the AI voice in driving hands over to the device voice
+  after a few seconds (it waited up to 70 s), a tapped word never under
+  its sheet.
+- 3: PDF drop caps (they mixed the first lines of a chapter), chapters from
+  the second level of the bookmarks.
+- 4: sync traffic while driving and in lessons (64-76 MB an hour measured),
+  more text per screen in the reader, start buttons higher, small items.
 
 ## Plan from the review of 2026-11-29
 
