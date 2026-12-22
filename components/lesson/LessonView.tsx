@@ -145,6 +145,7 @@ const LessonReviewStage: React.FC<{
       }}
       onExit={() => onExit()}
       finishLabel="ادامهٔ جلسه"
+      aboveTabs
       logSource="lesson"
     />
   );

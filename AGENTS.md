@@ -198,6 +198,15 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.36.2 (phase 2): StudyView's rating buttons are `sticky` at the bottom
+  (`aboveTabs` in a lesson, where the app's tabs show);
+  services/drivingMode `AiVoicePatience` (used by useDriveAudio, so also by
+  the podcast): one wait of `AI_VOICE_PATIENCE_MS`, then the device voice
+  while one request at a time finds out whether the service is back;
+  aiSpeech `keptAiSpeech` looks in the cache only. ChunkReaderView measures
+  the word's sheet (`data-word-sheet`) instead of guessing 45 %. e2e helper
+  `expectOnScreen` (on the screen, nothing over it).
+
 - 7.36.1 (phase 1 of the evaluation of 2026-12-22, see the plan below):
   public/service-worker.js `savePage` keeps a new page only after every
   file it names is saved (`saveFiles`; the page lists its lazy screens in
@@ -512,7 +521,7 @@ The user asked for a strict evaluation measured on the running app and
 approved four phases in order (each shown with its test results):
 
 - 1 (7.36.1, done): offline opening, card merge.
-- 2: rating buttons always on the screen (they were 2.3-2.8 screens down on
+- 2 (7.36.2, done): rating buttons always on the screen (they were 2.3-2.8 screens down on
   a full card), the AI voice in driving hands over to the device voice
   after a few seconds (it waited up to 70 s), a tapped word never under
   its sheet.

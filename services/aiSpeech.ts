@@ -178,17 +178,32 @@ const pacerFor = (provider: string): SpeechPacer => {
   return pacer;
 };
 
+// What `aiSpeechWithMeta` would play from this device, without asking the
+// service; null when it is not kept here.
+export async function keptAiSpeech(text: string, settings: Partial<Settings>, directed?: DirectedPiecePayload): Promise<Blob | null> {
+  const { silent, cacheInput, provider } = pieceOf(text, settings, directed);
+  if (silent) return new Blob([SILENT_WAV_BYTES as BlobPart], { type: 'audio/wav' });
+  const key = await speechKey(provider, speechModel(settings), speechVoice(settings), cacheInput).catch(() => null);
+  return (key && (await cachedSpeech(key))) || null;
+}
+
+// A piece as it is sent and kept.
+const pieceOf = (text: string, settings: Partial<Settings>, directed?: DirectedPiecePayload) => {
+  const provider = speechProvider(settings);
+  const useDirected = provider === 'gemini' && directed && directed.turns.length > 0 ? directed : undefined;
+  const rawText = useDirected ? (useDirected.fallbackText || text) : (directed ? directed.fallbackText : text);
+  const cleanText = normalizeSpeechText(rawText);
+  return { provider, useDirected, cleanText, silent: !useDirected && (!cleanText || cleanText === '…'), cacheInput: cachePayloadFor(cleanText, provider, useDirected) };
+};
+
 export async function aiSpeechWithMeta(
   text: string,
   settings: Partial<Settings>,
   fresh = false,
   directed?: DirectedPiecePayload,
 ): Promise<AiSpeechResult> {
-  const provider = speechProvider(settings);
-  const useDirected = provider === 'gemini' && directed && directed.turns.length > 0 ? directed : undefined;
-  const rawText = useDirected ? (useDirected.fallbackText || text) : (directed ? directed.fallbackText : text);
-  const cleanText = normalizeSpeechText(rawText);
-  if (!useDirected && (!cleanText || cleanText === '…')) {
+  const { provider, useDirected, cleanText, silent, cacheInput } = pieceOf(text, settings, directed);
+  if (silent) {
     return {
       blob: new Blob([SILENT_WAV_BYTES as BlobPart], { type: 'audio/wav' }),
       fromCache: true,
@@ -197,7 +212,6 @@ export async function aiSpeechWithMeta(
   const service = speechServiceName(settings);
   const model = speechModel(settings);
   const voice = speechVoice(settings);
-  const cacheInput = cachePayloadFor(cleanText, provider, useDirected);
   const key = fresh ? null : await speechKey(provider, model, voice, cacheInput).catch(() => null);
 
   if (key) {

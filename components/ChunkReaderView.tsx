@@ -782,7 +782,9 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Below xl a tapped word's sheet covers the lower half of the screen: a
+  // Below xl a tapped word's sheet covers the lower part of the screen, up to
+  // its largest height once the meaning has come (measured, not guessed: a
+  // guess of 45% left words between that and the sheet's edge under it): a
   // word under it is moved up into the part of the page still in view, so it
   // is read in its line while its meaning shows. (Also a word opened from
   // the list, which may be anywhere in the section.)
@@ -793,12 +795,18 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       const el = document.querySelector(`[data-wi="${at}"]`);
       if (!el) return;
       const box = el.getBoundingClientRect();
-      const covered = window.innerWidth < 1280 ? window.innerHeight * 0.45 : window.innerHeight - 80;
-      if (box.top < 70 || box.bottom > covered) window.scrollBy({ top: box.top - window.innerHeight * 0.22, behavior: 'smooth' });
+      // The sheet opens (and the page makes room under the text for it) once
+      // the meaning is there; this runs again then.
+      const sheet = document.querySelector('[data-word-sheet]');
+      const style = sheet && getComputedStyle(sheet);
+      const covered = style && style.position === 'fixed'
+        ? window.innerHeight - (parseFloat(style.bottom) || 0) - (parseFloat(style.maxHeight) || window.innerHeight * 0.52) - 8
+        : window.innerHeight - 80;
+      if (box.top < 70 || box.bottom > covered) window.scrollBy({ top: box.top - Math.max(70, Math.min(window.innerHeight * 0.22, covered - box.height)), behavior: 'smooth' });
     }, 60);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedUid, detail?.at]);
+  }, [selectedUid, detail?.at, detail?.loading]);
 
   // Keeps the piece being read in view.
   useEffect(() => {
@@ -1206,7 +1214,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
             // Below xl the list sits under the text, so the tapped word opens
             // as a sheet at the bottom of the screen, where the reader is.
             <section aria-label="جزئیات واژه"
-              className={`${sheetClass(floating)} gap-2.5`}>
+              data-word-sheet="" className={`${sheetClass(floating)} gap-2.5`}>
               <div dir="ltr" className="flex items-baseline gap-2.5 flex-wrap">
                 <span className="font-en font-bold text-2xl text-ink dark:text-white">{shown.front}</span>
                 {shown.pronunciation && <span className="text-ink-muted dark:text-slate-400">{shown.pronunciation}</span>}

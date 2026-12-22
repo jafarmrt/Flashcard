@@ -1,5 +1,5 @@
 // Shared steps for the end-to-end checks.
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 // Services outside the app (the free dictionary and its health check) are
 // answered here, so a check never depends on them: in CI the free
@@ -58,13 +58,13 @@ export const WORDS = ['harbor', 'beacon', 'glimpse', 'shiver', 'meadow', 'linger
 
 // Puts due cards into the signed-in account through the server, as another
 // device would, then reloads so this page pulls them.
-export async function seedDueCards(page: Page, count: number): Promise<void> {
-  const status = await page.evaluate(async (words: string[]) => {
+export async function seedDueCards(page: Page, count: number, extra: Record<string, unknown> = {}): Promise<void> {
+  const status = await page.evaluate(async ({ words, extra }) => {
     const now = new Date().toISOString();
     const past = new Date(Date.now() - 86_400_000).toISOString();
     const cards = words.map((w, i) => ({
       id: `e2e-card-${i}`, deckId: 'e2e-deck', front: w, back: `معنی ${i}`, sourceSentence: `They saw the ${w} at once.`,
-      createdAt: past, updatedAt: now, repetition: 1, easinessFactor: 2.5, interval: 2, stability: 2, dueDate: past,
+      createdAt: past, updatedAt: now, repetition: 1, easinessFactor: 2.5, interval: 2, stability: 2, dueDate: past, ...extra,
     }));
     const decks = [{ id: 'e2e-deck', name: 'E2E', createdAt: past, updatedAt: now }];
     const res = await fetch('/api/proxy', {
@@ -72,7 +72,7 @@ export async function seedDueCards(page: Page, count: number): Promise<void> {
       body: JSON.stringify({ action: 'sync', since: 0, changes: { decks, cards } }),
     });
     return res.status;
-  }, WORDS.slice(0, count));
+  }, { words: WORDS.slice(0, count), extra });
   expect(status).toBe(200);
   await page.reload();
   await expect(page.getByText(/سلام/)).toBeVisible();
@@ -102,6 +102,16 @@ export function watchErrors(page: Page): string[] {
     if (m.type() === 'error' && !NO_AI_KEY.test(m.text())) errors.push(`console: ${m.text().slice(0, 300)}`);
   });
   return errors;
+}
+
+// The middle of `target` is on the screen and nothing lies over it.
+export async function expectOnScreen(target: Locator): Promise<void> {
+  await expect(target).toBeVisible();
+  await expect.poll(() => target.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return !!top && (el === top || el.contains(top));
+  })).toBe(true);
 }
 
 export async function openTab(page: Page, label: 'امروز' | 'کتابخانه' | 'واژه‌ها' | 'من'): Promise<void> {

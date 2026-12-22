@@ -1,4 +1,4 @@
-import { countRows, expect, openTab, register, seedDueCards, test, watchErrors } from './helpers';
+import { countRows, expect, expectOnScreen, openTab, register, seedDueCards, test, watchErrors } from './helpers';
 
 const TEXT = 'The old harbor was quiet at dusk. A small boat drifted past the beacon, and the sailors watched the water shiver under the wind.';
 
@@ -122,4 +122,33 @@ test('a note is written on a word, opens first on that word, and is deleted with
     };
   }))).toEqual([[true, '', '']]);
   expect(errors).toEqual([]);
+});
+
+test('a tapped word is never left under its own sheet, wherever on the screen it was', async ({ page }) => {
+  await register(page);
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('Long story');
+  const line = 'The small boats came slowly back toward the quiet harbor while people waited there. ';
+  await page.getByPlaceholder('Paste an English text here…').fill(line.repeat(18));
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await page.getByRole('button', { name: 'شروع بخش ۱' }).tap();
+  await page.locator('[data-wi="0"]').waitFor();
+  const sheet = page.getByRole('region', { name: 'جزئیات واژه' });
+  for (const y of [180, 240, 275, 300, 420, 560]) {
+    await page.evaluate(() => window.scrollTo(0, 500));
+    const at = await page.evaluate(line => {
+      const word = Array.from(document.querySelectorAll<HTMLElement>('[data-wi]')).find(el => {
+        const box = el.getBoundingClientRect();
+        return box.top <= line && box.bottom > line && /^[a-z]{4,}$/.test(el.textContent || '');
+      });
+      return word?.dataset.wi;
+    }, y);
+    expect(at, `a word at ${y}`).toBeTruthy();
+    const word = page.locator(`[data-wi="${at}"]`);
+    await word.tap();
+    await expect(sheet).toBeVisible();
+    await expectOnScreen(word);
+    await sheet.getByRole('button', { name: 'بستن' }).tap();
+    await expect(sheet).toHaveCount(0);
+  }
 });

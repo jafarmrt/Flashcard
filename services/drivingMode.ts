@@ -357,3 +357,42 @@ export const utteranceWays = (opts: {
   ways.push('device');
   return ways;
 };
+
+// How long the AI voice may keep a listener waiting. A request that hangs
+// (a weak signal on the road) is given up by the app only after 70 seconds,
+// and driving mode was silent all that time. The first late piece is waited
+// for this long and then said with the device's voice; from there on the AI
+// voice is only asked, not waited for, until it answers again.
+export const AI_VOICE_PATIENCE_MS = 10_000;
+
+export class AiVoicePatience {
+  private late = false; // the last piece asked for has not come in time
+  private waiting = 0; // requests without an answer yet
+
+  constructor(private readonly patienceMs: number = AI_VOICE_PATIENCE_MS) {}
+
+  // Ask the service for a piece not on the device? While it is late, one
+  // request at a time is enough to see it come back.
+  mayAsk(): boolean {
+    return !this.late || this.waiting === 0;
+  }
+
+  // Waits for a piece: its result, or null when it is not there in time.
+  // A failure rejects as it did.
+  async wait<T>(asked: Promise<T>): Promise<T | null> {
+    this.waiting++;
+    const answer = asked.then(
+      value => { this.waiting--; this.late = false; return value; },
+      error => { this.waiting--; throw error; },
+    );
+    answer.catch(() => undefined); // it may fail after nobody waits for it any more
+    if (this.late) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<null>(resolve => { timer = setTimeout(() => { this.late = true; resolve(null); }, this.patienceMs); });
+    try {
+      return await Promise.race([answer, tooLate]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

@@ -61,6 +61,7 @@ interface StudyViewProps {
   // Inside a lesson the end screen has one button, with this label, and no
   // «۱۰ کارت دیگر» (the lesson decides what comes next).
   finishLabel?: string;
+  aboveTabs?: boolean; // the app's tabs show under it (a lesson): the rating buttons stay above them
   logSource?: 'review' | 'lesson'; // what its study logs say they came from
 }
 
@@ -328,7 +329,7 @@ interface Snapshot {
   moved?: boolean; // the answer changed its schedule
 }
 
-export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit, places, sourceId, aiOptions, onEditCard, onSaveCard, allCards, onQuizHard, onRated, onUndone, finishLabel, logSource = 'review' }) => {
+export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit, places, sourceId, aiOptions, onEditCard, onSaveCard, allCards, onQuizHard, onRated, onUndone, finishLabel, aboveTabs, logSource = 'review' }) => {
   const [queue, setQueue] = useState<Flashcard[]>([]);
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -763,8 +764,13 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
             </form>
           )}
 
-          {saveError && <p role="alert" dir="rtl" className="text-center text-sm font-bold text-red-700 dark:text-red-300">{saveError}</p>}
+          {saveError && !revealed && <p role="alert" dir="rtl" className="text-center text-sm font-bold text-red-700 dark:text-red-300">{saveError}</p>}
+          {/* Stays at the bottom of the screen while the answer scrolls: on a
+              phone a full card is two to three screens long, and the buttons
+              under it cost a long swipe for every card. */}
           {revealed && (
+            <div className={`sticky z-10 -mx-5 -mb-5 md:-mx-8 md:-mb-8 px-3 md:px-8 pt-3 md:pb-6 rounded-b-[28px] border-t border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800 ${aboveTabs ? 'bottom-[calc(3.4375rem+max(0.5rem,env(safe-area-inset-bottom)))] md:bottom-0 pb-3' : 'bottom-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'}`}>
+            {saveError && <p role="alert" dir="rtl" className="pb-2 text-center text-sm font-bold text-red-700 dark:text-red-300">{saveError}</p>}
             <div className="grid grid-cols-4 gap-2 md:gap-2.5">
               {RATINGS.map(r => (
                 <button key={r.rating} type="button" onClick={() => rate(r.rating)} aria-describedby={suggested === r.rating ? 'suggested-rating' : undefined}
@@ -774,6 +780,7 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
                   <span className="text-xs">{intervalLabel(intervals[r.rating])}</span>
                 </button>
               ))}
+            </div>
             </div>
           )}
         </section>
