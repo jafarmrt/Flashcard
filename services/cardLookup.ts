@@ -7,8 +7,19 @@
 import type { Flashcard } from '../types';
 import { baseGuesses, fitsPartOfSpeech } from './lemma.js';
 import { normalizeTerm } from './vocabMerge.js';
+import { withoutObjects } from './cardFields.js';
 
 export type CardIndex = Map<string, Flashcard>;
+
+// A card for "decide sth" is also the card of "decide", unless that word
+// has one of its own.
+export const addBareTerms = (index: CardIndex, cards: Flashcard[]): void => {
+  for (const card of cards) {
+    if (card.isDeleted || card.kind === 'grammar') continue;
+    const bare = normalizeTerm(withoutObjects(card.front));
+    if (bare && !index.has(bare)) index.set(bare, card);
+  }
+};
 
 // Grammar cards are named after a structure, not a word: they are left out.
 export const indexCards = (cards: Flashcard[]): CardIndex => {
@@ -18,6 +29,7 @@ export const indexCards = (cards: Flashcard[]): CardIndex => {
     const key = normalizeTerm(card.front);
     if (key && !index.has(key)) index.set(key, card);
   }
+  addBareTerms(index, cards);
   return index;
 };
 

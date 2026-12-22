@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { COUNTABILITY_LABEL, posLabel } from '../services/cardFields';
+import { examplesOf, type Example } from '../services/examples';
+import { irregularForms } from '../services/irregularForms';
 import { KIND_LABEL } from '../services/cardKinds';
 import { Flashcard } from '../types';
 import type { SessionSummary, StudyMode } from '../hooks/useAppLogic';
@@ -153,16 +156,44 @@ const Places: React.FC<{ places: CardPlace[] }> = ({ places }) => {
   );
 };
 
+// The irregular forms of the card's word, in one line.
+const Forms: React.FC<{ card: Flashcard }> = ({ card }) => {
+  const forms = irregularForms(card);
+  if (!forms) return null;
+  const list: [string, string][] = forms.of === 'verb' ? [['گذشته', forms.past], ['اسم مفعول', forms.participle]]
+    : forms.of === 'noun' ? [['جمع', forms.plural]]
+    : [['تفضیلی', forms.comparative], ['عالی', forms.superlative]];
+  return (
+    <p dir="rtl" className="-mt-1 flex flex-wrap items-center justify-center gap-x-3 text-sm text-ink-muted dark:text-slate-400">
+      {list.map(([name, form]) => <span key={name}>{name}: <bdi dir="ltr" className="font-en font-medium text-ink dark:text-slate-100">{form}</bdi></span>)}
+    </p>
+  );
+};
+
+// An example with its translation behind a tap: read the English first.
+const ExampleLine: React.FC<{ example: Example }> = ({ example }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="flex flex-col">
+      <span className="flex items-start gap-1"><span className="flex-1 italic"><LinkedText text={example.text} /></span><SpeakButton text={example.text} size={14} /></span>
+      {example.meaning && (open
+        ? <span dir="rtl" className="text-ink-muted dark:text-slate-400">{example.meaning}</span>
+        : <button type="button" dir="rtl" onClick={() => setOpen(true)} className="self-end min-h-[36px] px-2 text-xs font-bold text-brand-700 dark:text-brand-300">ترجمه</button>)}
+    </li>
+  );
+};
+
 // The answer side: meaning, sentences, expressions and notes.
 const CardAnswer: React.FC<{ card: Flashcard; places?: CardPlace[] }> = ({ card, places = [] }) => {
   const definitions = asList(card.definition);
-  const examples = asList(card.exampleSentenceTarget);
+  const examples = examplesOf(card);
   const sentenceInPlaces = !!card.sourceSentence && places.some(p => p.sentence?.trim() === card.sourceSentence!.trim());
   const madeBy = originText(card.origin);
   return (
     <div className="flex flex-col gap-4 animate-reveal">
       <div className="h-px bg-slate-200 dark:bg-slate-700" />
       <p dir="rtl" className="text-2xl md:text-3xl font-extrabold text-center text-ink dark:text-white break-words">{card.back}</p>
+      <Forms card={card} />
       {card.register && <p dir="rtl" className="-mt-2 text-sm text-center text-ink-muted dark:text-slate-400">{card.register}</p>}
       {card.commonMistake && (
         <div dir="rtl" role="note" className="flex items-start gap-2 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-950 dark:text-amber-100 p-4 text-sm leading-7">
@@ -177,6 +208,16 @@ const CardAnswer: React.FC<{ card: Flashcard; places?: CardPlace[] }> = ({ card,
             <p dir="ltr" className="flex items-start gap-1 text-[15px] leading-7 text-slate-700 dark:text-slate-200">
               <span className="flex-1"><LinkedText text={card.sourceSentence} /></span><SpeakButton text={card.sourceSentence} />
             </p>
+          </Section>
+        )}
+        {(!!card.usage?.length || card.countability) && (
+          <Section title="الگوی کاربرد">
+            {!!card.usage?.length && (
+              <ul dir="ltr" className="flex flex-col gap-1">
+                {card.usage.map((u, i) => <li key={i} className="font-en text-sm font-medium text-slate-800 dark:text-slate-100">{u}</li>)}
+              </ul>
+            )}
+            {card.countability && <p dir="rtl" className="text-sm text-ink-muted dark:text-slate-400">{COUNTABILITY_LABEL[card.countability]}</p>}
           </Section>
         )}
         {card.collocations && card.collocations.length > 0 && (
@@ -213,7 +254,7 @@ const CardAnswer: React.FC<{ card: Flashcard; places?: CardPlace[] }> = ({ card,
                   <li key={i} className="flex items-center flex-wrap gap-x-1.5 text-sm">
                     <SpeakButton text={m.word} size={14} />
                     <span className="font-medium text-slate-800 dark:text-slate-100">{m.word}</span>
-                    {m.partOfSpeech && <span className="text-xs text-ink-muted dark:text-slate-400">{m.partOfSpeech}</span>}
+                    {m.partOfSpeech && <bdi className="text-xs text-ink-muted dark:text-slate-400">{posLabel(m.partOfSpeech)}</bdi>}
                     {m.meaning && <span dir="rtl" className="text-ink-muted dark:text-slate-400">{m.meaning}</span>}
                   </li>
                 ))}
@@ -237,7 +278,7 @@ const CardAnswer: React.FC<{ card: Flashcard; places?: CardPlace[] }> = ({ card,
         {examples.length > 0 && (
           <Section title="مثال">
             <ul dir="ltr" className="flex flex-col gap-1 text-sm text-slate-700 dark:text-slate-200">
-              {examples.map((ex, i) => <li key={i} className="flex items-start gap-1"><span className="flex-1 italic"><LinkedText text={ex} /></span><SpeakButton text={ex} size={14} /></li>)}
+              {examples.map((ex, i) => <ExampleLine key={`${card.id}-${i}`} example={ex} />)}
             </ul>
           </Section>
         )}
@@ -702,7 +743,7 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
           {cardMode === 'reverse' && !revealed && (
             <div className="flex flex-col items-center gap-3 text-center pt-2">
               <p className="text-3xl md:text-4xl font-bold text-ink dark:text-white">{card.back}</p>
-              {card.partOfSpeech && <p dir="ltr" className="font-en text-ink-muted dark:text-slate-400">{card.partOfSpeech}</p>}
+              {posLabel(card.partOfSpeech) && <p className="text-ink-muted dark:text-slate-400">{posLabel(card.partOfSpeech)}</p>}
               <p className="text-sm text-ink-muted dark:text-slate-400">واژهٔ انگلیسی‌اش را به یاد بیاور (بلند بگو یا در ذهن)، بعد پاسخ را ببین.</p>
             </div>
           )}
@@ -710,7 +751,8 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
           <div dir="ltr" className={`flex flex-col items-center gap-2 text-center pt-2 ${(cardMode === 'cloze' || cardMode === 'reverse') && !revealed ? 'hidden' : ''}`}>
             <h2 className="font-read font-bold text-4xl md:text-6xl tracking-tight text-ink dark:text-white break-words max-w-full">{card.front}</h2>
             <div className="flex items-center gap-3 text-ink-muted dark:text-slate-400">
-              {(card.pronunciation || card.partOfSpeech) && <span>{[card.pronunciation, card.partOfSpeech].filter(Boolean).join(' · ')}</span>}
+              {card.pronunciation && <span>{card.pronunciation}</span>}
+              {posLabel(card.partOfSpeech) && <bdi>{posLabel(card.partOfSpeech)}</bdi>}
               {card.kind !== 'grammar' && (card.audioSrc || isSpeechSupported()) && (
                 <button type="button" onClick={playAudio} disabled={audioBusy} aria-label="پخش تلفظ"
                   className="w-11 h-11 rounded-full bg-brand-100 text-brand-500 dark:bg-brand-900/60 dark:text-brand-200 flex items-center justify-center disabled:opacity-50">

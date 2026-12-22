@@ -8,6 +8,8 @@ import { aiGenerate, providerFields } from './aiClient';
 import { aiOrigin, providerName } from './aiSettings';
 import { ruleForName } from './grammarPatterns';
 import { cleanEvaluation, Evaluation, PRONUNCIATION_SCHEMA, pronunciationPrompt, SpeechKind, withHeardCheck } from './speechPractice';
+import { inferKind, PARTS_OF_SPEECH, POS_CHOICES, standardCard } from './cardFields';
+import { exampleFields, parseExamples } from './examples';
 import { EXTRAS_SCHEMA_PROPERTIES, extrasPromptLines, hasExtras, parseExtras } from './cardExtras';
 
 export { providerFields };
@@ -245,6 +247,7 @@ export const parseLevel = (value: unknown): CefrLevel | undefined => {
 const KIND_GUIDE: Record<CardKind, string> = {
   word: '"word": a single hard word.',
   phrase: '"phrase": a phrasal verb or other multi-word verb ("give up", "come across", "put up with"), also when its parts are split ("took it into account").',
+  multiword: '"multiword": any other term of several words that is learned as one and is none of the kinds below: a compound noun, a set adverbial ("civil war", "in advance", "point of view").',
   collocation: '"collocation": a fixed word partnership a learner would not guess and should learn whole ("make a decision", "heavy rain", "bitterly cold", "pay attention").',
   idiom: '"idiom": a figurative expression whose meaning is not the sum of its words ("spill the beans", "a blessing in disguise").',
   expression: '"expression": a fixed or conversational expression, saying or discourse marker ("no wonder", "by the way", "it goes without saying", "to make matters worse").',
@@ -279,11 +282,11 @@ CRITICAL INSTRUCTIONS:
    - "front": the base or dictionary form ("reluctant", "take into account", "spill the beans"). For grammar, a short name of the structure ("Past perfect").
    - "back": accurate, natural Persian translation of the item as used in the text (for idioms and slang, the Persian equivalent meaning, not a word-for-word translation).
    - "pronunciation": IPA ("/rɪˈlʌk.tənt/"); empty for grammar.
-   - "partOfSpeech": "adj.", "v.", "n.", "phrasal verb", "collocation", "idiom", "expression", "slang" or "grammar".
+   - "partOfSpeech": one of ${POS_CHOICES} ("verb" for a phrasal verb); "" for an idiom, an expression or grammar.
    - "level": the CEFR level of the item: "A1", "A2", "B1", "B2", "C1" or "C2".
    - "definition": 1-2 concise English definitions (for grammar: what the structure expresses).
    - "sourceSentence": the EXACT sentence of the text where the item appears, copied verbatim.
-   - "exampleSentenceTarget": 1-2 NEW example sentences (not the source sentence).
+   - "exampleSentenceTarget": 1-2 NEW example sentences (not the source sentence), each {"text": English, "meaning": its natural Persian translation}.
    - "collocations": 3-5 other common expressions that use this item, each with "phrase" and its Persian "meaning" (e.g. for "decision": "make a decision", "tough decision"). Empty for grammar.
    - "notes": a brief Persian memory aid, root explanation or usage tip (for slang: how informal it is and where it is used).
    For every item except grammar, also:
@@ -323,14 +326,14 @@ export const parseExtractedItems = (parsed: any): ExtractedWordCard[] => {
   return list
     .filter((w: any) => w && typeof w.front === 'string' && w.front.trim())
     .map((w: any): ExtractedWordCard => {
-      const kind = parseCardKind(w.kind) || (String(w.front).trim().includes(' ') ? 'phrase' : 'word');
-      return {
+      const kind = parseCardKind(w.kind) || inferKind(String(w.front), w.partOfSpeech);
+      return standardCard<ExtractedWordCard>({
         front: w.front.trim(),
         back: typeof w.back === 'string' ? w.back.trim() : '',
         pronunciation: w.pronunciation || '',
         partOfSpeech: w.partOfSpeech || '',
         definition: toStringArray(w.definition),
-        exampleSentenceTarget: toStringArray(w.exampleSentenceTarget),
+        ...exampleFields(parseExamples(w.exampleSentenceTarget)),
         notes: w.notes || '',
         kind,
         sourceSentence: typeof w.sourceSentence === 'string' && w.sourceSentence.trim() ? w.sourceSentence.trim() : undefined,
@@ -343,7 +346,7 @@ export const parseExtractedItems = (parsed: any): ExtractedWordCard[] => {
         ...(kind !== 'grammar' && parseLevel(w.level) ? { level: parseLevel(w.level) } : {}),
         ...(kind === 'grammar' && ruleForName(String(w.front), w.grammarPattern) ? { grammarId: ruleForName(String(w.front), w.grammarPattern)!.id } : {}),
         selected: true,
-      };
+      });
     });
 };
 
@@ -371,11 +374,15 @@ export const extractVocabularyFromText = async (
                   front: { type: 'STRING', description: 'English target word, phrase or structure name' },
                   back: { type: 'STRING', description: 'Persian translation' },
                   pronunciation: { type: 'STRING', description: 'IPA pronunciation' },
-                  partOfSpeech: { type: 'STRING', description: 'Part of speech' },
+                  partOfSpeech: { type: 'STRING', description: `One of ${PARTS_OF_SPEECH.join(', ')}; empty when none fits` },
                   level: { type: 'STRING', enum: [...CEFR_LEVELS], description: 'CEFR level' },
                   definition: { type: 'ARRAY', items: { type: 'STRING' }, description: 'English definitions' },
                   sourceSentence: { type: 'STRING', description: 'Exact sentence of the input text' },
-                  exampleSentenceTarget: { type: 'ARRAY', items: { type: 'STRING' }, description: 'New example sentences' },
+                  exampleSentenceTarget: {
+                    type: 'ARRAY',
+                    description: 'New example sentences',
+                    items: { type: 'OBJECT', properties: { text: { type: 'STRING' }, meaning: { type: 'STRING', description: 'Persian translation' } }, required: ['text'] },
+                  },
                   collocations: {
                     type: 'ARRAY',
                     items: {

@@ -175,7 +175,7 @@ test('dictionary keys never leave the device', () => {
 
 test('the extraction prompt asks for every kind of multi-word item, at least half when the text has them', () => {
   const prompt = buildExtractionPrompt({ text: 'He finally spilled the beans.', level: 'B2' });
-  for (const kind of ['phrase', 'collocation', 'idiom', 'expression', 'slang', 'grammar']) assert.match(prompt, new RegExp(`"${kind}"`));
+  for (const kind of ['phrase', 'multiword', 'collocation', 'idiom', 'expression', 'slang', 'grammar']) assert.match(prompt, new RegExp(`"${kind}"`));
   assert.match(prompt, /at least half of the items should be multi-word/);
   assert.match(prompt, /even when every word in it is easy/);
 });
@@ -201,7 +201,7 @@ test('extracted collocations, expressions and slang keep their kind', () => {
 });
 
 test('the kinds to look for: all by default, single words always', () => {
-  assert.equal(extractKinds({}).length, 7);
+  assert.equal(extractKinds({}).length, 8);
   assert.deepEqual(extractKinds({ extractKinds: ['idiom', 'slang'] } as Partial<Settings>), ['word', 'idiom', 'slang']);
 });
 

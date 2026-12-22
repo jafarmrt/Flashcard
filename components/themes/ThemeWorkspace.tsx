@@ -1,3 +1,4 @@
+import { posLabel } from '../../services/cardFields';
 import React, { useMemo, useState } from 'react';
 import type { Deck, Flashcard, PracticeAnswer, SavedThemeExercise, Settings } from '../../types';
 import type { CardPlace } from '../../services/library';
@@ -568,8 +569,8 @@ export const ThemeWorkspace: React.FC<ThemeWorkspaceProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                             <bdi dir="ltr" className="font-en text-base font-bold text-ink dark:text-white">{card.front}</bdi>
-                            {card.partOfSpeech && (
-                              <span dir="ltr" className="font-en text-xs text-ink-muted dark:text-slate-400">{card.partOfSpeech}</span>
+                            {posLabel(card.partOfSpeech) && (
+                              <span className="text-xs text-ink-muted dark:text-slate-400">{posLabel(card.partOfSpeech)}</span>
                             )}
                             <span className="text-sm text-ink dark:text-slate-200">{card.back}</span>
                           </div>

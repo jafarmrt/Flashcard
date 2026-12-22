@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { COUNTABILITY_LABEL, parsePartOfSpeech, PARTS_OF_SPEECH, POS_LABEL } from '../services/cardFields';
+import { exampleFields, examplesOf, examplesText as examplesAsText, parseExamplesText } from '../services/examples';
 import { CARD_KINDS, KIND_LABEL } from '../services/cardKinds';
 import { Flashcard, Deck, CefrLevel } from '../types';
 import {
@@ -97,7 +99,7 @@ const ProposalPanel: React.FC<{
       ) : (
         <ul className="flex flex-col gap-2">
           {changes.map(c => {
-            const ltr = !(['back', 'notes', 'practicePrompt', 'commonMistake', 'register', 'wordRoot', 'reference'] as RefreshField[]).includes(c.field);
+            const ltr = !(['back', 'notes', 'practicePrompt', 'commonMistake', 'register', 'wordRoot', 'reference', 'partOfSpeech', 'countability', 'exampleMeanings'] as RefreshField[]).includes(c.field);
             return (
               <li key={c.field}>
                 <label className="flex items-start gap-3 rounded-xl bg-white dark:bg-slate-800 p-3 cursor-pointer">
@@ -142,6 +144,7 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
   // Lists are edited as text, one item per line, and read back on save.
   const [definitionText, setDefinitionText] = useState('');
   const [examplesText, setExamplesText] = useState('');
+  const [usageText, setUsageText] = useState('');
   const [collocationsText, setCollocationsText] = useState('');
   const [synonymsBox, setSynonymsBox] = useState('');
   const [familyBox, setFamilyBox] = useState('');
@@ -167,7 +170,8 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
 
   const showLists = (data: Partial<FlashcardFormData>) => {
     setDefinitionText(asList(data.definition).join('\n'));
-    setExamplesText(asList(data.exampleSentenceTarget).join('\n'));
+    setExamplesText(examplesAsText(examplesOf(data)));
+    setUsageText((data.usage || []).join('\n'));
     setCollocationsText(shownValue('collocations', data.collocations || []));
     setSynonymsBox(synonymsText(data.synonyms || []));
     setFamilyBox(familyText(data.wordFamily || []));
@@ -219,7 +223,9 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
     return {
       ...formData,
       definition: lines(definitionText),
-      exampleSentenceTarget: lines(examplesText),
+      ...exampleFields(parseExamplesText(examplesText)),
+      usage: lines(usageText).length ? lines(usageText) : undefined,
+      countability: formData.countability || undefined,
       collocations: parseCollocations(collocationsText),
       synonyms: parseSynonymsText(synonymsBox),
       wordFamily: parseFamilyText(familyBox),
@@ -610,16 +616,12 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
               <label htmlFor="partOfSpeech" className={label}>
                 نقش دستوری
               </label>
-              <input
-                type="text"
-                id="partOfSpeech"
-                name="partOfSpeech"
-                dir="ltr"
-                value={formData.partOfSpeech || ''}
-                onChange={handleTextChange}
-                className={`${field} mt-1 px-3 font-en`}
-                placeholder="noun, verb…"
-              />
+              <select id="partOfSpeech" name="partOfSpeech" value={parsePartOfSpeech(formData.partOfSpeech) || formData.partOfSpeech || ''} onChange={handleTextChange} className={`${field} mt-1 px-3`}>
+                <option value="">—</option>
+                {PARTS_OF_SPEECH.map(p => <option key={p} value={p}>{POS_LABEL[p]}</option>)}
+                {/* An old card's own text, when it names none or several. */}
+                {formData.partOfSpeech && !parsePartOfSpeech(formData.partOfSpeech) && <option value={formData.partOfSpeech}>{formData.partOfSpeech}</option>}
+              </select>
             </div>
             <div>
               <label htmlFor="kind" className={label}>نوع</label>
@@ -651,14 +653,31 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
 
         <div>
            <label htmlFor="exampleSentenceTarget" className={label}>جملهٔ مثال</label>
-           <p id="example-hint" className={hint}>هر مثال در یک خط.</p>
+           <p id="example-hint" className={hint}>هر مثال در یک خط؛ ترجمه‌اش بعد از =، مثل <bdi dir="ltr" className="font-en inline-block">He avoided it. = از آن دوری کرد.</bdi></p>
           <textarea id="exampleSentenceTarget" name="exampleSentenceTarget" dir="ltr" rows={3} aria-describedby="example-hint" value={examplesText} onChange={e => setExamplesText(e.target.value)} className={`${field} mt-1 px-3 py-2 font-read`} />
         </div>
 
         {!grammar && (
           <div>
+            <label htmlFor="usage" className={label}>الگوی کاربرد</label>
+            <p id="usage-hint" className={hint}>هر الگو در یک خط، مثل <bdi dir="ltr" className="font-en">depend on sth</bdi> یا <bdi dir="ltr" className="font-en">avoid doing sth</bdi></p>
+            <textarea id="usage" name="usage" dir="ltr" rows={2} aria-describedby="usage-hint" value={usageText} onChange={e => setUsageText(e.target.value)} className={`${field} mt-1 px-3 py-2 font-en`} />
+            {(parsePartOfSpeech(formData.partOfSpeech) === 'noun' || formData.countability) && (
+              <div className="mt-3">
+                <label htmlFor="countability" className={label}>شمارش‌پذیری</label>
+                <select id="countability" name="countability" value={formData.countability || ''} onChange={handleTextChange} className={`${field} mt-1 px-3`}>
+                  <option value="">—</option>
+                  {Object.entries(COUNTABILITY_LABEL).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!grammar && (
+          <div>
             <label htmlFor="collocations" className={label}>ترکیب‌های رایج</label>
-            <p id="collocations-hint" className={hint}>هر ترکیب در یک خط؛ معنی فارسی بعد از =، مثل <bdi dir="ltr" className="font-en">make a decision = تصمیم گرفتن</bdi></p>
+            <p id="collocations-hint" className={hint}>هر ترکیب در یک خط؛ معنی فارسی بعد از =، مثل <bdi dir="ltr" className="font-en inline-block">make a decision = تصمیم گرفتن</bdi></p>
             <textarea id="collocations" name="collocations" dir="ltr" rows={3} aria-describedby="collocations-hint" value={collocationsText} onChange={e => setCollocationsText(e.target.value)} className={`${field} mt-1 px-3 py-2 font-en`} />
           </div>
         )}
@@ -666,7 +685,7 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
         {!grammar && (<>
           <div>
             <label htmlFor="synonyms" className={label}>هم‌معنی‌ها و فرقشان</label>
-            <p id="synonyms-hint" className={hint}>هر واژه در یک خط؛ فرقش بعد از =، مثل <bdi dir="ltr" className="font-en">large = کمی رسمی‌تر از big</bdi></p>
+            <p id="synonyms-hint" className={hint}>هر واژه در یک خط؛ فرقش بعد از =، مثل <bdi dir="ltr" className="font-en inline-block">large = کمی رسمی‌تر از big</bdi></p>
             <textarea id="synonyms" name="synonyms" dir="ltr" rows={3} aria-describedby="synonyms-hint" value={synonymsBox} onChange={e => setSynonymsBox(e.target.value)} className={`${field} mt-1 px-3 py-2 font-en`} />
           </div>
           <div>
@@ -680,7 +699,7 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
           </div>
           <div>
             <label htmlFor="wordFamily" className={label}>خانوادهٔ واژه</label>
-            <p id="family-hint" className={hint}>هر واژه در یک خط، مثل <bdi dir="ltr" className="font-en">decision (n.) = تصمیم</bdi></p>
+            <p id="family-hint" className={hint}>هر واژه در یک خط، مثل <bdi dir="ltr" className="font-en">decision (noun) = تصمیم</bdi></p>
             <textarea id="wordFamily" name="wordFamily" dir="ltr" rows={3} aria-describedby="family-hint" value={familyBox} onChange={e => setFamilyBox(e.target.value)} className={`${field} mt-1 px-3 py-2 font-en`} />
           </div>
           <div>

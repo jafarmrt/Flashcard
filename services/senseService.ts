@@ -8,6 +8,7 @@
 
 import type { CardKind, CardOrigin, CefrLevel, ExtractedWordCard } from '../types';
 import { CARD_KINDS } from './cardKinds';
+import { POS_CHOICES, standardCard } from './cardFields';
 import { aiGenerate } from './aiClient';
 import { aiOrigin } from './aiSettings';
 import { AiRequestOptions, parseJsonFromAiResponse, parseLevel } from './geminiService';
@@ -40,10 +41,10 @@ ${items.map((it, n) => `${n + 1}. term: ${JSON.stringify(it.term)}\n   sentence:
 For each item return an object with:
 - "index": the item number.
 - "front": the dictionary form of the term ("decide" for "decided", "take into account" for "took it into account"). Keep phrasal verbs, collocations, idioms and expressions whole: when the tapped word is part of one in this sentence, give the whole one.
-- "kind": "word", "phrase" (phrasal verb), "collocation", "idiom", "expression" (fixed or conversational expression) or "slang" (also an ordinary word used in a slang sense).
+- "kind": "word", "phrase" (phrasal verb), "multiword" (any other term of several words: "civil war", "in advance"), "collocation", "idiom", "expression" (fixed or conversational expression) or "slang" (also an ordinary word used in a slang sense).
 - "back": a short, natural Persian translation of this sense (a few words).
 - "definition": one short English definition of this sense.
-- "partOfSpeech": as used here ("n.", "v.", "adj.", "adv.", "phrasal verb", "collocation", "idiom", "expression", "slang").
+- "partOfSpeech": as used here, one of ${POS_CHOICES} ("verb" for a phrasal verb); "" for an idiom or an expression.
 - "pronunciation": IPA of the dictionary form.
 - "notes": one short Persian note when this sense differs from the usual meaning of the term, otherwise "".
 - "level": the CEFR level of the term in this sense: "A1", "A2", "B1", "B2", "C1" or "C2".
@@ -96,7 +97,7 @@ export const parseSenses = (parsed: any, count: number): (Sense | null)[] => {
     const at = Number.isInteger(n) && n >= 1 && n <= count ? n - 1 : order;
     if (at >= count || out[at]) return;
     const kind = text(raw.kind).toLowerCase();
-    out[at] = {
+    out[at] = standardCard<Sense>({
       front: text(raw.front),
       back,
       definition: text(raw.definition) || undefined,
@@ -105,7 +106,7 @@ export const parseSenses = (parsed: any, count: number): (Sense | null)[] => {
       kind: (SENSE_KINDS as string[]).includes(kind) ? (kind as Sense['kind']) : undefined,
       notes: text(raw.notes) || undefined,
       level: parseLevel(raw.level),
-    };
+    });
   });
   return out;
 };

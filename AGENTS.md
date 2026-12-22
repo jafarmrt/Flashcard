@@ -198,6 +198,23 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.37.0 (the user asked that free-form card fields be standardized, and
+  chose to add new fields with it): services/cardFields: a part of speech is
+  one of nine English names (`parsePartOfSpeech`; the screen shows
+  `posLabel`), `tidyTerm` cleans the front, `inferKind` tells the kind
+  (new kind `multiword` «عبارت»). Every path that saves a card goes through
+  `standardCard` (it returns the same object when nothing changes); a new
+  one must too, and compare parts of speech with `samePartOfSpeech`. Old
+  cards change only from components/StandardizePanel (report, then sync,
+  backup, convert: `handleStandardizeCards`; it syncs first because the
+  newest content wins). New fields: `usage`, `countability`, and
+  `exampleMeanings`, a list beside `exampleSentenceTarget` index by index:
+  read and write the two only through services/examples. Irregular forms
+  are not stored: services/irregularForms has a table. A card "decide sth"
+  is found as "decide" (`addBareTerms`). CSV writes `\;` for a semicolon
+  inside an item. Not done: the pronunciation and Persian meaning fields
+  (v2; list search also misses ي/ك and ZWNJ), register (v3).
+
 - 7.36.4 (phase 4): services/syncPace `autoSyncWait` (20 s between automatic
   syncs, 5 min on the `SITTINGS` screens; the auto-sync effect depends on
   `sitting`, so leaving one sends what waited). A new screen that saves

@@ -29,7 +29,7 @@ const REPLY = {
 test('extras are read from a reply; the term itself and "none" are left out', () => {
   const extras = parseExtras(REPLY, 'decide');
   assert.deepEqual(extras.synonyms, [{ word: 'choose', note: 'انتخاب از میان چند چیز' }, { word: 'determine' }]);
-  assert.deepEqual(extras.wordFamily, [{ word: 'decision', partOfSpeech: 'n.', meaning: 'تصمیم' }, { word: 'indecisive', partOfSpeech: 'adj.' }]);
+  assert.deepEqual(extras.wordFamily, [{ word: 'decision', partOfSpeech: 'noun', meaning: 'تصمیم' }, { word: 'indecisive', partOfSpeech: 'adjective' }]);
   assert.equal(extras.commonMistake, 'نگو decide about it؛ بگو decide on it.');
   assert.equal(extras.register, 'خنثی · پرکاربرد');
   assert.equal(extras.wordRoot, undefined);

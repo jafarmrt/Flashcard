@@ -57,10 +57,14 @@ export const mergeExtracted = (cards: ExtractedWordCard[]): ExtractedWordCard[] 
       pronunciation: prev.pronunciation || card.pronunciation,
       partOfSpeech: prev.partOfSpeech || card.partOfSpeech,
       definition: prev.definition?.length ? prev.definition : card.definition,
-      exampleSentenceTarget: prev.exampleSentenceTarget?.length ? prev.exampleSentenceTarget : card.exampleSentenceTarget,
+      ...(prev.exampleSentenceTarget?.length
+        ? { exampleSentenceTarget: prev.exampleSentenceTarget, exampleMeanings: prev.exampleMeanings }
+        : { exampleSentenceTarget: card.exampleSentenceTarget, exampleMeanings: card.exampleMeanings }),
       notes: prev.notes || card.notes,
       sourceSentence: prev.sourceSentence || card.sourceSentence,
       collocations: mergeCollocations(prev.collocations, card.collocations),
+      usage: prev.usage?.length ? prev.usage : card.usage,
+      countability: prev.countability || card.countability,
       synonyms: prev.synonyms?.length ? prev.synonyms : card.synonyms,
       wordFamily: prev.wordFamily?.length ? prev.wordFamily : card.wordFamily,
       commonMistake: prev.commonMistake || card.commonMistake,

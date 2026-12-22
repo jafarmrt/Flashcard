@@ -9,6 +9,7 @@
 //   5. persistent saving & replay of generated exercises + two-layer anti-repetition
 //      (unseen word/pair prioritization + prompt history exclusion).
 
+import { inferKind, parsePartOfSpeech, samePartOfSpeech } from './cardFields';
 import type {
   Flashcard,
   PracticeAnswer,
@@ -95,16 +96,17 @@ export const withCardThemes = (card: Flashcard, themes: readonly string[], nowIs
 // (objects, actions, qualities, expressions) rather than a flat list.
 export const wordRoleOf = (card: Pick<Flashcard, 'front' | 'kind' | 'partOfSpeech'>): SceneRole => {
   const kind = card.kind || 'word';
-  if (kind === 'phrase' || kind === 'collocation' || kind === 'idiom' || kind === 'expression' || kind === 'slang') {
+  if (kind === 'phrase' || kind === 'multiword' || kind === 'collocation' || kind === 'idiom' || kind === 'expression' || kind === 'slang') {
     return 'phrases';
   }
-  const pos = (card.partOfSpeech || '').toLowerCase();
-  if (/\b(phrasal|idiom|phrase|expression)\b/.test(pos) || card.front.trim().split(/\s+/).length >= 3) {
+  if (inferKind(card.front, card.partOfSpeech) !== 'word' || card.front.trim().split(/\s+/).length >= 3) {
     return 'phrases';
   }
-  if (/\b(verb|v\.)/.test(pos)) return 'verbs';
-  if (/\b(adj|adjective|adv|adverb)\b/.test(pos)) return 'modifiers';
-  return 'nouns';
+  const pos = parsePartOfSpeech(card.partOfSpeech);
+  if (pos === 'verb') return 'verbs';
+  if (pos === 'interjection') return 'phrases';
+  // "beneath", "although": they place and join things; they are no names.
+  return !pos || pos === 'noun' || pos === 'pronoun' ? 'nouns' : 'modifiers';
 };
 
 export interface ThemeSummary {
@@ -879,10 +881,7 @@ export const pickContrastPairs = (
         score += 8;
       }
       if (wordRoleOf(a) === wordRoleOf(b)) score += 4;
-      if (
-        (a.partOfSpeech || '').toLowerCase() &&
-        (a.partOfSpeech || '').toLowerCase() === (b.partOfSpeech || '').toLowerCase()
-      ) {
+      if (samePartOfSpeech(a.partOfSpeech, b.partOfSpeech)) {
         score += 3;
       }
       if (a.front.trim().slice(0, 3).toLowerCase() === b.front.trim().slice(0, 3).toLowerCase()) {

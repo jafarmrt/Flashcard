@@ -12,11 +12,15 @@ import type { AiRequestOptions } from './geminiService';
 import { parseJsonFromAiResponse } from './geminiService';
 import { aiGenerate } from './aiClient';
 import { aiOrigin } from './aiSettings';
+import { parseCountability, POS_CHOICES, standardPartOfSpeech } from './cardFields';
+import { exampleFields, examplesOf } from './examples';
 
-export const EXTRA_FIELDS = ['synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference'] as const;
+export const EXTRA_FIELDS = ['usage', 'countability', 'synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference'] as const;
 export type ExtraField = (typeof EXTRA_FIELDS)[number];
 
 export const EXTRA_NAMES: Record<ExtraField, string> = {
+  usage: 'الگوی کاربرد',
+  countability: 'شمارش‌پذیری',
   synonyms: 'هم‌معنی‌ها و فرقشان',
   commonMistake: 'اشتباه رایج',
   register: 'سبک و کاربرد',
@@ -27,10 +31,12 @@ export const EXTRA_NAMES: Record<ExtraField, string> = {
 
 // What the AI is asked for each term, in any prompt about single terms.
 export const extrasPromptLines = (bullet = '-'): string => [
+  `${bullet} "usage": up to 3 short English patterns showing what follows or goes with the term in this sense: its preposition, the verb form after it, where its object goes. Write "sb" and "sth" for objects: "depend on sth", "avoid doing sth", "persuade sb to do sth", "a piece of advice". [] when it is simply used on its own.`,
+  `${bullet} "countability": for a noun only, "countable", "uncountable" or "both", in this sense. "" for anything else.`,
   `${bullet} "synonyms": up to 3 English words or phrases close in meaning, each {"word": English, "note": one short Persian sentence on how it differs from the term (more formal, stronger, only for people…)}. [] when nothing is close.`,
   `${bullet} "commonMistake": one short Persian sentence about a mistake Persian speakers really often make with this term (a wrong preposition, a false friend, mixing it up with a similar word, a literal translation from Persian), showing the wrong and the right English. "" when there is no well-known one; never invent one.`,
   `${bullet} "register": a few Persian words on its style: رسمی / خنثی / محاوره‌ای / عامیانه, British or American when that matters, and how common it is (پرکاربرد / رایج / کم‌کاربرد), e.g. "رسمی · بیشتر نوشتاری · کم‌کاربرد".`,
-  `${bullet} "wordFamily": up to 4 other common words of the same family, each {"word": English, "partOfSpeech": "n.", "v.", "adj." or "adv.", "meaning": Persian}. [] when it has none (most idioms).`,
+  `${bullet} "wordFamily": up to 4 other common words of the same family, each {"word": English, "partOfSpeech": one of ${POS_CHOICES}, "meaning": Persian}. [] when it has none (most idioms).`,
   `${bullet} "wordRoot": one short Persian sentence on its root, prefix or suffix when that helps to remember it ("in- یعنی نه، decisive یعنی قاطع"), otherwise "".`,
   `${bullet} "reference": when the term, or the sentence it was met in, alludes to something historical, literary, biblical, mythological or cultural (a person, an event, a book, a myth, a famous line: "Achilles' heel", "a Pyrrhic victory", "Big Brother", "to be or not to be"), two or three short Persian sentences on what it refers to and what it means here. Otherwise "". Never invent one.`,
 ].join('\n');
@@ -42,6 +48,8 @@ const OBJECT_LIST = (props: Record<string, unknown>, required: string) => ({
 
 // The same fields in a response schema.
 export const EXTRAS_SCHEMA_PROPERTIES = {
+  usage: { type: 'ARRAY', items: { type: 'STRING' }, description: 'English patterns with sb and sth' },
+  countability: { type: 'STRING', description: 'Nouns only: countable, uncountable or both; empty otherwise' },
   synonyms: OBJECT_LIST({ word: { type: 'STRING' }, note: { type: 'STRING', description: 'Persian: how it differs' } }, 'word'),
   commonMistake: { type: 'STRING', description: 'Persian; empty when none' },
   register: { type: 'STRING', description: 'Persian: style and how common' },
@@ -58,6 +66,11 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export const parseExtras = (raw: any, front = ''): CardExtras => {
   const r = raw && typeof raw === 'object' ? raw : {};
   const out: CardExtras = {};
+  // The bare term says nothing about how it is used.
+  const usage: string[] = (Array.isArray(r.usage) ? r.usage : [r.usage]).map(text).filter((u: string) => u && u.length <= 80 && !same(u, front)).slice(0, 3);
+  if (usage.length) out.usage = usage;
+  const countability = parseCountability(r.countability);
+  if (countability) out.countability = countability;
   const synonyms: Synonym[] = (Array.isArray(r.synonyms) ? r.synonyms : [])
     .map((s: any): Synonym => (typeof s === 'string' ? { word: text(s) } : { word: text(s?.word), ...(text(s?.note) ? { note: text(s.note) } : {}) }))
     .filter((s: Synonym) => s.word && !same(s.word, front))
@@ -66,7 +79,7 @@ export const parseExtras = (raw: any, front = ''): CardExtras => {
   const family: WordFamilyMember[] = (Array.isArray(r.wordFamily) ? r.wordFamily : [])
     .map((m: any): WordFamilyMember => (typeof m === 'string' ? { word: text(m) } : {
       word: text(m?.word),
-      ...(text(m?.partOfSpeech) ? { partOfSpeech: text(m.partOfSpeech) } : {}),
+      ...(standardPartOfSpeech(m?.partOfSpeech) ? { partOfSpeech: standardPartOfSpeech(m.partOfSpeech) } : {}),
       ...(text(m?.meaning) ? { meaning: text(m.meaning) } : {}),
     }))
     .filter((m: WordFamilyMember) => m.word && !same(m.word, front))
@@ -81,7 +94,7 @@ export const parseExtras = (raw: any, front = ''): CardExtras => {
 };
 
 export const hasExtras = (card: CardExtras): boolean =>
-  !!(card.synonyms?.length || card.wordFamily?.length || card.commonMistake || card.register || card.wordRoot || card.reference);
+  !!(card.usage?.length || card.synonyms?.length || card.wordFamily?.length || card.commonMistake || card.register || card.wordRoot || card.reference);
 
 // Cards the batch fill should still ask about: not grammar, never asked.
 export const lacksExtras = (card: Flashcard): boolean =>
@@ -194,6 +207,8 @@ export const extrasForCards = async (
 export const withExtras = (card: Flashcard, extras: CardExtras | null, now: Date = new Date()): Flashcard => {
   const next: Flashcard = { ...card, extrasAt: now.toISOString(), updatedAt: now.toISOString() };
   if (!extras) return next;
+  if (!card.usage?.length && extras.usage?.length) next.usage = extras.usage;
+  if (!card.countability && extras.countability) next.countability = extras.countability;
   if (!card.synonyms?.length && extras.synonyms?.length) next.synonyms = extras.synonyms;
   if (!card.wordFamily?.length && extras.wordFamily?.length) next.wordFamily = extras.wordFamily;
   for (const key of ['commonMistake', 'register', 'wordRoot', 'reference'] as const) {
@@ -258,8 +273,8 @@ export const applyLeechHelp = (card: Flashcard, help: LeechHelp | null, now: Dat
   const aid = [help.mnemonic, help.why].filter(Boolean).join('\n');
   if (aid) next.notes = card.notes?.trim() ? `${aid}\n\n${card.notes.trim()}` : aid;
   if (help.example) {
-    const rest = (card.exampleSentenceTarget || []).filter(e => !same(e, help.example));
-    next.exampleSentenceTarget = [help.example, ...rest].slice(0, 3);
+    const rest = examplesOf(card).filter(e => !same(e.text, help.example));
+    Object.assign(next, exampleFields([{ text: help.example, meaning: help.exampleMeaning }, ...rest].slice(0, 3)));
   }
   return next;
 };

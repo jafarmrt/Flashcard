@@ -13,6 +13,9 @@ import { tokensOf } from '../services/lemma';
 import { buildSource, cardIndex, cardsInText, chaptersOf, cleanEditedText, findCard, markChunkDone, migrateTexts, newOccurrence, sectionEnds, SourceInput } from '../services/library';
 import { cardsOfSource, pickBookReview } from '../services/readingStats';
 import { normalizeTerm } from '../services/vocabMerge';
+import { inferKind, parsePartOfSpeech, standardPartOfSpeech, parseCountability, standardCard } from '../services/cardFields';
+import { examplesOf } from '../services/examples';
+import type { PartOfSpeech } from '../types';
 import { forgetRows, newKnownWord } from '../services/knownWords';
 import { compactAttempts } from '../services/speechPractice';
 import { aiRequestOptions } from '../services/aiSettings';
@@ -32,7 +35,7 @@ import { reschedule } from '../services/cardSchedule';
 import { answerCard, bringBack, isDue, isNewCard } from '../services/srsService';
 import { applyIncomingSettings, stampChanges, toSyncedSettings } from '../services/settingsSync';
 import { applyServerKeys, localKeyEntries, markKeyChanges, withoutKeys } from '../services/keySync';
-import { convertToCSV, downloadCSV, parseCollocations, parseCSV, parseKind, splitList } from '../services/csvService';
+import { convertToCSV, downloadCSV, parseCollocations, parseCSV, parseExampleMeanings, parseKind, splitList } from '../services/csvService';
 import { freeEnrich, FreeEnrichment } from '../services/freeExtractionService';
 import { 
   generatePersianDetails, parseLevel,
@@ -92,7 +95,7 @@ const defaultSettings: Settings = {
 // A new card from an extracted or looked-up term.
 const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Date): Flashcard => {
   const at = now.toISOString();
-  return {
+  return standardCard<Flashcard>({
     id: crypto.randomUUID(),
     deckId,
     front: cardData.front,
@@ -101,9 +104,10 @@ const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Dat
     partOfSpeech: cardData.partOfSpeech || '',
     definition: cardData.definition || [],
     exampleSentenceTarget: cardData.exampleSentenceTarget || [],
+    ...(cardData.exampleMeanings?.some(Boolean) ? { exampleMeanings: cardData.exampleMeanings } : {}),
     notes: cardData.notes || '',
     ...(cardData.themes?.length ? { themes: normalizeThemes(cardData.themes) } : {}),
-    kind: cardData.kind,
+    kind: cardData.kind || inferKind(cardData.front, cardData.partOfSpeech),
     sourceSentence: cardData.sourceSentence,
     collocations: cardData.collocations || [],
     grammarPattern: cardData.grammarPattern,
@@ -113,6 +117,8 @@ const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Dat
     ...(cardData.level ? { level: cardData.level } : {}),
     ...(cardData.notInDictionary ? { notInDictionary: true } : {}),
     ...(cardData.origin ? { origin: cardData.origin } : {}),
+    ...(cardData.usage?.length ? { usage: cardData.usage } : {}),
+    ...(cardData.countability ? { countability: cardData.countability } : {}),
     ...(cardData.synonyms?.length ? { synonyms: cardData.synonyms } : {}),
     ...(cardData.wordFamily?.length ? { wordFamily: cardData.wordFamily } : {}),
     ...(cardData.commonMistake ? { commonMistake: cardData.commonMistake } : {}),
@@ -126,7 +132,7 @@ const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Dat
     createdAt: at,
     updatedAt: at,
     dueDate: at,
-  };
+  });
 };
 
 // Cards "complete all" tried on this device, with when: not tried again for
@@ -704,14 +710,14 @@ export const useAppLogic = () => {
     const deck = await deckForName(deckName);
     const stored = (await db.flashcards.get(card.id)) || card;
     const now = new Date().toISOString();
-    const updatedCard: Flashcard = {
+    const updatedCard: Flashcard = standardCard<Flashcard>({
       ...stored,
       ...cardData,
       deckId: deck.id,
       // A card the user corrected by hand is no longer flagged for review.
       ...((cardData.back || '').trim() ? { checkedAt: now } : {}),
       updatedAt: now,
-    };
+    });
     await db.flashcards.put(updatedCard);
     showToast('کارت ذخیره شد.');
     return updatedCard;
@@ -727,8 +733,9 @@ export const useAppLogic = () => {
     } else {
       const deck = await deckForName(deckName);
       const now = new Date().toISOString();
-      const newCard: Flashcard = {
+      const newCard: Flashcard = standardCard<Flashcard>({
         ...cardData,
+        kind: cardData.kind || inferKind(cardData.front, cardData.partOfSpeech),
         origin: cardData.origin || { by: 'manual', at: now },
         id: crypto.randomUUID(),
         deckId: deck.id,
@@ -738,7 +745,7 @@ export const useAppLogic = () => {
         createdAt: now,
         updatedAt: now,
         dueDate: now,
-      };
+      });
       await db.flashcards.add(newCard);
       showToast('کارت اضافه شد.');
     }
@@ -797,8 +804,9 @@ export const useAppLogic = () => {
     }
 
     const now = new Date().toISOString();
-    const newCards: Flashcard[] = cardsToSave.map((cardData, index) => ({
+    const newCards: Flashcard[] = cardsToSave.map(cardData => standardCard<Flashcard>({
         ...cardData,
+        kind: cardData.kind || inferKind(cardData.front, cardData.partOfSpeech),
         id: crypto.randomUUID(),
         deckId: deck!.id,
         repetition: 0,
@@ -900,7 +908,7 @@ export const useAppLogic = () => {
     };
   };
 
-  const handleExportBackup = async () => {
+  const handleExportBackup = async (): Promise<boolean> => {
     try {
       // Chapters never opened here, or edited more recently on another device,
       // have their latest text fetched from the server before writing the file.
@@ -926,9 +934,11 @@ export const useAppLogic = () => {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       markBackupMade();
       showToast(`پشتیبان کامل ذخیره شد: ${fa(backup.data.cards.length)} کارت، ${fa(backup.data.sources.length)} کتاب و متن.${missing ? ` متن ${fa(missing)} فصل از سرور نرسید یا نسخهٔ قدیمی‌اش ذخیره شد.` : ''}`);
+      return true;
     } catch (error) {
       console.error('Backup failed:', error);
       showToast('ساختن فایل پشتیبان ناموفق بود.');
+      return false;
     }
   };
 
@@ -1013,7 +1023,8 @@ export const useAppLogic = () => {
             }
 
             const now = new Date().toISOString();
-            const newCard: Flashcard = {
+            const exampleMeanings = parseExampleMeanings(row.exampleMeanings);
+            const newCard: Flashcard = standardCard<Flashcard>({
                 id: crypto.randomUUID(),
                 deckId: deck.id,
                 front: row.front,
@@ -1022,17 +1033,20 @@ export const useAppLogic = () => {
                 partOfSpeech: row.partOfSpeech || '',
                 definition: splitList(row.definition),
                 exampleSentenceTarget: splitList(row.exampleSentenceTarget),
+                ...(exampleMeanings.some(Boolean) ? { exampleMeanings } : {}),
                 notes: row.notes || '',
                 ...(row.themes?.trim() ? { themes: normalizeThemes(splitList(row.themes)) } : {}),
-                kind: parseKind(row.kind),
+                kind: parseKind(row.kind) || inferKind(row.front, row.partOfSpeech),
                 sourceSentence: row.sourceSentence || undefined,
                 collocations: parseCollocations(row.collocations),
                 grammarPattern: row.grammarPattern || undefined,
                 practicePrompt: row.practicePrompt || undefined,
                 ...(parseLevel(row.level) ? { level: parseLevel(row.level) } : {}),
                 ...(row.grammarId?.trim() ? { grammarId: row.grammarId.trim() } : {}),
-                ...(row.synonyms?.trim() ? { synonyms: parseSynonymsText(row.synonyms, ';') } : {}),
-                ...(row.wordFamily?.trim() ? { wordFamily: parseFamilyText(row.wordFamily, ';') } : {}),
+                ...(row.usage?.trim() ? { usage: splitList(row.usage) } : {}),
+                ...(parseCountability(row.countability) ? { countability: parseCountability(row.countability) } : {}),
+                ...(row.synonyms?.trim() ? { synonyms: parseSynonymsText(splitList(row.synonyms).join('\n')) } : {}),
+                ...(row.wordFamily?.trim() ? { wordFamily: parseFamilyText(splitList(row.wordFamily).join('\n')) } : {}),
                 ...(row.commonMistake?.trim() ? { commonMistake: row.commonMistake.trim() } : {}),
                 ...(row.register?.trim() ? { register: row.register.trim() } : {}),
                 ...(row.wordRoot?.trim() ? { wordRoot: row.wordRoot.trim() } : {}),
@@ -1044,7 +1058,7 @@ export const useAppLogic = () => {
                 createdAt: now,
                 updatedAt: now,
                 dueDate: now,
-            };
+            });
             newCards.push(newCard);
         }
 
@@ -2034,7 +2048,7 @@ export const useAppLogic = () => {
 
         const found: Partial<Flashcard> = {
             pronunciation: details.pronunciation,
-            partOfSpeech: details.partOfSpeech,
+            partOfSpeech: standardPartOfSpeech(details.partOfSpeech),
             definition: details.definitions,
             exampleSentenceTarget: details.exampleSentences,
             audioSrc: audioUrl,
@@ -2202,9 +2216,12 @@ export const useAppLogic = () => {
       if (!card || card.isDeleted) return;
       // "Empty parts only": a part filled since the run began (another
       // device, an edit) is left as it is.
-      const fields = p.onlyEmpty ? p.fields.filter(f => { const v = (card as any)[f]; return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0); }) : p.fields;
+      let fields = p.onlyEmpty ? p.fields.filter(f => { const v = (card as any)[f]; return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0); }) : p.fields;
+      // Translations were made for the sentences the card had then.
+      const sentences = (c: Flashcard) => examplesOf(c).map(e => e.text).join('\n');
+      if (sentences(card) !== sentences(p.improvement.card)) fields = fields.filter(f => f !== 'exampleMeanings');
       if (fields.length === 0) return;
-      const changed = applyProposal(card, p.improvement.proposal, fields);
+      const changed = standardCard(applyProposal(card, p.improvement.proposal, fields));
       const extras = fields.some(f => (EXTRA_FIELDS as readonly string[]).includes(f));
       next.push({ ...changed, ...(extras ? { extrasAt: now } : {}), updatedAt: now });
     });
@@ -2214,12 +2231,50 @@ export const useAppLogic = () => {
     showToast(`${fa(next.length)} کارت بهبود پیدا کرد.`);
   };
 
+  // Old cards brought to the standard form (services/cardFields), after the
+  // user saw the report. `picks`: the part of speech chosen for cards whose
+  // own was not clear. An edit waiting on another device could be older than
+  // this change and lose to it, so the account is synced first; and a backup
+  // file is saved before anything changes.
+  const handleStandardizeCards = async (picks: Map<string, PartOfSpeech>): Promise<boolean> => {
+    if (signedInUser.current) {
+      const started = Date.now();
+      await mergeWithCloud();
+      if (lastSyncAt.current < started) {
+        showToast('اول باید همگام‌سازی انجام شود. اتصال را نگاه کن و چند لحظه بعد دوباره بزن.');
+        return false;
+      }
+    }
+    if (!(await handleExportBackup())) return false;
+    try {
+      const now = new Date().toISOString();
+      const count = await db.transaction('rw', db.flashcards, async () => {
+        const changed: Flashcard[] = [];
+        for (const card of await db.flashcards.toArray()) {
+          if (card.isDeleted) continue;
+          const pick = picks.get(card.id);
+          const next = standardCard(pick && !parsePartOfSpeech(card.partOfSpeech) ? { ...card, partOfSpeech: pick } : card);
+          if (next !== card) changed.push({ ...next, updatedAt: now });
+        }
+        await db.flashcards.bulkPut(changed);
+        return changed.length;
+      });
+      await fetchData();
+      showToast(`${fa(count)} کارت یکدست شد. پشتیبان قبل از تغییر هم ذخیره شد.`);
+      return true;
+    } catch (error) {
+      console.error('Standardizing cards failed:', error);
+      showToast('یکدست کردن کارت‌ها ناموفق بود؛ چیزی عوض نشد.');
+      return false;
+    }
+  };
+
   // A card whose content changed outside the form (a stubborn card's new
   // memory aid). The schedule in the database stays as it is.
   const handleSaveCardContent = async (card: Flashcard): Promise<Flashcard> => {
     const stored = (await db.flashcards.get(card.id)) || card;
     // Only what the aid changes: anything filled since the session began stays.
-    const next: Flashcard = { ...stored, notes: card.notes, exampleSentenceTarget: card.exampleSentenceTarget, leechHelpLapses: card.leechHelpLapses, updatedAt: new Date().toISOString() };
+    const next: Flashcard = { ...stored, notes: card.notes, exampleSentenceTarget: card.exampleSentenceTarget, exampleMeanings: card.exampleMeanings, leechHelpLapses: card.leechHelpLapses, updatedAt: new Date().toISOString() };
     await db.flashcards.put(next);
     setFlashcards(prev => prev.map(c => (c.id === next.id ? next : c)));
     return next;
@@ -2251,7 +2306,7 @@ export const useAppLogic = () => {
       handleMarkKnown, handleUnmarkKnown, handleStartSectionReview, dismissSectionReview: () => setSectionReview(null),
       handleCheckCards, handleStartSourceReview, handleReviewCards, handlePrestudyChapter,
       handleSaveChapterExtractedCards, handleOpenExtractFromLibrary,
-      handleFillExtras, handleStopFillExtras, handleSaveCardContent, handleApplyImprovements,
+      handleFillExtras, handleStopFillExtras, handleSaveCardContent, handleApplyImprovements, handleStandardizeCards,
       handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
       themeExercises, handleSaveThemeExercise, handleDeleteThemeExercise,
       studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson,
