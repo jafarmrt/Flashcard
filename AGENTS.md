@@ -198,6 +198,15 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.36.4 (phase 4): services/syncPace `autoSyncWait` (20 s between automatic
+  syncs, 5 min on the `SITTINGS` screens; the auto-sync effect depends on
+  `sitting`, so leaving one sends what waited). A new screen that saves
+  something every few seconds belongs in `SITTINGS`. ReaderText leading 2.1
+  with glosses (0.6em, needs about that) and 1.8 without; start buttons of
+  DrivingView, PodcastView (its message sits over the button) and
+  LessonView are `sticky`; podcast `onFail` / `sameOfflineEpisode`;
+  importers `withoutGutenbergNotice`; services/errorText `describeError`.
+
 - 7.36.3 (phase 3): services/pdfText `takeInitials` / `withInitial` (drop
   caps: taken out before lines are made, given to the first line beside
   them, whose x becomes the margin; `joinsInitial` decides "A man" or
@@ -537,7 +546,7 @@ approved four phases in order (each shown with its test results):
   its sheet.
 - 3 (7.36.3, done): PDF drop caps (they mixed the first lines of a chapter), chapters from
   the second level of the bookmarks.
-- 4: sync traffic while driving and in lessons (64-76 MB an hour measured),
+- 4 (7.36.4, done): sync traffic while driving and in lessons (64-76 MB an hour measured),
   more text per screen in the reader, start buttons higher, small items.
 
 ## Plan from the review of 2026-11-29

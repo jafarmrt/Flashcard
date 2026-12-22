@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildPodcastPartPrompt, estimatedMinutes, generatePodcastEpisode, offlinePodcast, parsePodcastPart,
+  buildPodcastPartPrompt, estimatedMinutes, generatePodcastEpisode, offlinePodcast, parsePodcastPart, sameOfflineEpisode,
   podcastSteps, RECALL_PAUSE_SECONDS, sectionStart, splitSpeech, type PodcastEpisode,
 } from '../services/podcast';
 import type { Flashcard, Occurrence } from '../types';
@@ -74,11 +74,19 @@ test('an episode is written in three parts, each told what came before; a failed
 });
 
 test('with no AI the episode is made from the cards, and plays', async () => {
-  const episode = await generatePodcastEpisode({
-    scenario: 'coach', minutes: 15, cards: [harbor, beacon], id: 'e2', now: NOW,
+  const reasons: string[] = [];
+  const make = (cards: Flashcard[], id: string) => generatePodcastEpisode({
+    scenario: 'coach', minutes: 15, cards, id, now: NOW,
     generate: async () => { throw new Error('no key'); },
+    onFail: e => reasons.push((e as Error).message),
   });
+  const episode = await make([harbor, beacon], 'e2');
   assert.equal(episode?.byAi, false);
+  assert.deepEqual([...new Set(reasons)], ['no key']); // the screen says why
+  // Trying again makes no second copy; other words are another episode.
+  assert.equal(sameOfflineEpisode([episode!], (await make([beacon, harbor], 'e3'))!)?.id, 'e2');
+  assert.equal(sameOfflineEpisode([episode!], (await make([beacon], 'e4'))!), undefined);
+  assert.equal(sameOfflineEpisode([{ ...episode!, isDeleted: true }], (await make([harbor, beacon], 'e5'))!), undefined);
   const steps = podcastSteps(episode!, { persian: false });
   assert.ok(steps.some(s => s.text === 'You met it in this sentence: The old harbor was quiet at dusk.'));
   assert.ok(steps.some(s => s.kind === 'pause' && s.ms === RECALL_PAUSE_SECONDS * 1000));

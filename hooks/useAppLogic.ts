@@ -18,6 +18,8 @@ import { compactAttempts } from '../services/speechPractice';
 import { aiRequestOptions } from '../services/aiSettings';
 import { AUTH_REQUIRED_EVENT, callProxy, ProxyError } from '../services/apiService';
 import { syncFingerprint } from '../services/syncState';
+import { describeError } from '../services/errorText';
+import { autoSyncWait, isSitting } from '../services/syncPace';
 import { hasUnsentChanges, LocalData, SyncState, SYNC_TABLES } from '../services/syncClient';
 import {
   isNetworkError, pendingChapterTexts, prefetchChapterTexts as runPrefetchChapters, runAccountSync,
@@ -71,15 +73,6 @@ export interface SessionSummary { reviews: number }
 
 // The account last signed in on this browser, so the app opens offline.
 const LAST_USER_KEY = 'lc_last_user';
-
-// A short, readable reason for an error, e.g. "VersionError: ..." from the
-// browser database or the server's own message.
-const describeError = (e: unknown): string => {
-  const err = e as { name?: string; message?: string; inner?: { name?: string; message?: string } };
-  const inner = err?.inner?.message ? ` (${err.inner.name || 'Error'}: ${err.inner.message})` : '';
-  const text = `${err?.name && err.name !== 'Error' ? `${err.name}: ` : ''}${err?.message || String(e)}${inner}`;
-  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
-};
 
 const readSavedSettings = (): Partial<Settings> => {
   try {
@@ -139,8 +132,6 @@ const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Dat
 // Cards "complete all" tried on this device, with when: not tried again for
 // a month, so a card the dictionaries cannot fill costs nothing each run.
 const AUTO_FIX_KEY = 'lc_autofix_tried';
-// The least time between two automatic syncs (see the auto-sync effect).
-const AUTO_SYNC_GAP_MS = 20_000;
 const AUTO_FIX_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const readAutoFixTried = (): Map<string, number> => {
   try {
@@ -242,7 +233,7 @@ export const useAppLogic = () => {
   const syncAgain = useRef(false);
   const lastSyncAt = useRef(0);
   // When the last sync started, done or not: automatic syncs keep a gap
-  // after it (AUTO_SYNC_GAP_MS).
+  // after it (services/syncPace).
   const lastSyncTry = useRef(0);
   const signedInUser = useRef<string | null>(null);
   // Bumped for every study session, so a new session starts with fresh counters.
@@ -624,6 +615,7 @@ export const useAppLogic = () => {
   }, [settings.theme]);
 
 
+  const sitting = isSitting(view);
   useEffect(() => {
     if (isInitialMount.current || !isLoggedIn) {
         setSyncStatus('idle');
@@ -642,14 +634,11 @@ export const useAppLogic = () => {
     });
     if (fingerprint === lastSyncedFingerprint.current) return;
 
-    // Two seconds after the last change, and at least AUTO_SYNC_GAP_MS after
-    // the sync before: a review used to sync after every card, and every
-    // sync reads the account on the server (the storage's monthly limit ran
-    // out on 2026-11-30). Leaving the app still syncs at once.
-    const wait = Math.max(2000, lastSyncTry.current + AUTO_SYNC_GAP_MS - Date.now());
-    const handler = setTimeout(() => latest.current.handleSync(), wait);
+    // Not after every change (services/syncPace): leaving a sitting runs this
+    // again with the short gap, and leaving the app syncs at once.
+    const handler = setTimeout(() => latest.current.handleSync(), autoSyncWait(Date.now(), lastSyncTry.current, sitting));
     return () => clearTimeout(handler);
-  }, [flashcards, decks, userProfile, earnedAchievements, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, podcastEpisodes, isLoggedIn, autoFixProgress, settings.updatedAt]);
+  }, [flashcards, decks, userProfile, earnedAchievements, sources, chapters, occurrences, knownWords, speechAttempts, notes, practice, themeExercises, studyLessons, podcastEpisodes, isLoggedIn, autoFixProgress, settings.updatedAt, sitting]);
 
 
   const updateSettings = (changes: Partial<Settings>) => {

@@ -1,4 +1,4 @@
-import { expect, test, countRows, openTab, register, seedDueCards, watchErrors } from './helpers';
+import { expect, expectOnScreen, test, countRows, openTab, register, seedDueCards, watchErrors } from './helpers';
 
 const answer = async (page: import('@playwright/test').Page, rating: RegExp) => {
   await page.getByRole('button', { name: /نمایش پاسخ/ }).tap();
@@ -11,6 +11,8 @@ test('a lesson reviews with the app\'s own review, resumes with only the cards n
   await seedDueCards(page, 14);
   await openTab(page, 'من');
   await page.locator('main').getByText('جلسهٔ آموزشی', { exact: true }).first().tap();
+  // At hand without scrolling: the choices above it have defaults.
+  await expectOnScreen(page.getByRole('button', { name: /شروع و ثبت آموزش/ }));
   await page.getByRole('button', { name: /شروع و ثبت آموزش/ }).tap();
   await expect(page.getByText(/^۱ از ۱۴$/)).toBeVisible();
 

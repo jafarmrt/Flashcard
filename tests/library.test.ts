@@ -325,3 +325,13 @@ test('a first sign-in takes the account as it is, and a week later everything is
   assert.deepEqual([older.rev, older.storeId, older.stamps.knownWords, older.stamps.decks], [0, 'S', {}, saved.stamps.decks]);
   assert.equal(usableSyncState(older, 'ann', NOW.getTime() + 2000), older, 'only once');
 });
+
+test('a Project Gutenberg book comes in without the site\'s note and licence', () => {
+  const book = ['The Project Gutenberg eBook of A Tale', '', 'Title: A Tale', '', '*** START OF THE PROJECT GUTENBERG EBOOK A TALE ***', '', 'CHAPTER I', '', 'It was a quiet evening.', '', 'CHAPTER II', '', 'The boat came back.', '', '*** END OF THE PROJECT GUTENBERG EBOOK A TALE ***', '', 'Updated editions will replace the previous one.'].join('\r\n');
+  const { title, chapters } = importPlainText(book);
+  assert.equal(title, 'A Tale');
+  const text = chapters.map(c => c.text).join('\n');
+  assert.match(text, /quiet evening[\s\S]*boat came back/);
+  assert.doesNotMatch(text, /Gutenberg|Updated editions|Title:/i);
+  assert.equal(importPlainText('He read at the Gutenberg museum.\n\nThen he left.').chapters.map(c => c.text).join('\n\n').includes('museum'), true);
+});

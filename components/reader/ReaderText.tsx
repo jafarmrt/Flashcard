@@ -181,7 +181,7 @@ export const ReaderText: React.FC<ReaderTextProps> = ({ section, selection, clas
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={end}
       onContextMenu={e => { if ((e.target as HTMLElement).closest('[data-wi]')) e.preventDefault(); }}
       style={fontSize ? { fontSize } : undefined}
-      className={`font-read ${fontSize ? '' : 'text-[17px] md:text-[19px]'} ${glossed ? 'leading-[2.6]' : 'leading-[2]'} text-slate-800 dark:text-slate-100 max-w-[68ch] select-none [-webkit-touch-callout:none]`}>
+      className={`font-read ${fontSize ? '' : 'text-[17px] md:text-[19px]'} ${glossed ? 'leading-[2.1]' : 'leading-[1.8]'} text-slate-800 dark:text-slate-100 max-w-[68ch] select-none [-webkit-touch-callout:none]`}>
       {section.paragraphs.map((p, pi) => {
         const pSpans = section.scriptSpans?.filter(s => s.end > p.start && s.start < p.end);
         let parts: React.ReactNode[];
@@ -245,9 +245,9 @@ export const ReaderText: React.FC<ReaderTextProps> = ({ section, selection, clas
           }
         }
 
-        if (!paragraphFooter) return <p key={pi} className="mb-4 last:mb-0">{parts}</p>;
+        if (!paragraphFooter) return <p key={pi} className="mb-3 md:mb-4 last:mb-0">{parts}</p>;
         return (
-          <div key={pi} className="mb-4 last:mb-0">
+          <div key={pi} className="mb-3 md:mb-4 last:mb-0">
             <p>{parts}</p>
             {paragraphFooter(pi)}
           </div>

@@ -255,7 +255,7 @@ export const AddSourceForm: React.FC<AddSourceFormProps> = ({ onAdd, onCancel })
 
       {tab === 'file' && (
         <div className="flex flex-col gap-3">
-          <label className={`flex flex-col items-center justify-center gap-2 min-h-[140px] rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 cursor-pointer hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-slate-700/40 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
+          <label className={`flex flex-col items-center justify-center gap-2 min-h-[140px] p-4 text-center rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 cursor-pointer hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-slate-700/40 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
             <Icon.Upload />
             <span className="font-bold text-ink dark:text-white">{busy ? `در حال خواندن فایل…${progress ? ` ${progress}` : ''}` : 'انتخاب فایل PDF، EPUB، TXT یا زیرنویس (SRT، VTT)'}</span>
             <span className="text-xs text-ink-muted dark:text-slate-400">فصل‌ها از فهرست خود کتاب خوانده می‌شوند. از PDF فقط متن برداشته می‌شود، بی شمارهٔ صفحه، سرصفحه و پانویس؛ PDF باید متنی باشد (متنش قابل انتخاب باشد، نه عکس اسکن‌شده). زیرنویس فیلم یا سریال بی زمان‌ها و شماره‌ها مثل یک متن خوانده می‌شود. فایل از این دستگاه بیرون نمی‌رود.</span>

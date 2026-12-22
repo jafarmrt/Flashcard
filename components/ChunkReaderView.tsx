@@ -1500,7 +1500,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       )}
 
       <div className="flex flex-wrap gap-5 items-start">
-        <article className="flex-[999_1_30rem] min-w-0 bg-white dark:bg-slate-800 rounded-3xl p-5 md:p-9 flex flex-col gap-4">
+        <article className="flex-[999_1_30rem] min-w-0 bg-white dark:bg-slate-800 rounded-3xl -mx-1.5 md:mx-0 px-4 py-4 md:p-9 flex flex-col gap-4">
           {endPage ? chapterEnd : <>
           {preReadBlock}
           {sectionEmpty && <p className="text-ink-muted dark:text-slate-400">این بخش متنی ندارد؛ با «بخش بعد» ادامه بده.</p>}
