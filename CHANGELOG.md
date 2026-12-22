@@ -9,6 +9,12 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.36.2] - 2026-12-22 - Closer to Hand on the Phone
+- **Rating buttons always on the screen:** On a card with everything filled in, «دوباره / سخت / خوب / آسان» were two to three screens down, a long swipe for every card. They now stay at the bottom of the screen while the answer scrolls behind them, in a review and in a lesson.
+- **No long silence while driving with the AI voice:** On a weak signal, driving mode and the podcast could be silent for over a minute, waiting for a voice that did not come. After ten seconds the sentence is now read with the phone's own voice and the next ones follow without waiting; the AI voice takes over again as soon as it answers.
+- **The tapped word stays in view:** A word tapped in the middle of the screen could end up behind the sheet with its meaning. The page now moves it above the sheet, wherever it was.
+- **A repeated word is where you tapped it:** Tapping a word that the section had already shown the meaning of, but in another place, kept its first place: the page did not move, the word could stay under its sheet, and «read from here» began at the first one. It now goes by the word you tapped.
+
 ## [7.36.1] - 2026-12-22 - Opens Offline, and No Review Lost
 - **The app always opens without a connection:** When a new version was out and the app was opened once on a slow connection, the next open without a connection was an empty screen: the new page had been saved without its files. Now a new page replaces the saved one only once all its files are saved too, so the last version that is complete always opens. A freshly installed app opens offline after its first visit (it needed a second one), and all its screens come with it.
 - **A review and an edit of the same card are both kept:** When a card was reviewed on one device (or in Telegram) and changed on another before the two had synced, the later change won whole: a corrected meaning put the card back to its schedule from before the review, and a review undid the correction. Now what a card says and when it comes back are merged separately, each from the device that changed it last. A word missed in a quiz on an old copy brings the card back tomorrow without undoing the review.

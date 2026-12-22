@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Chapter, Flashcard, Source, TextNote } from '../types';
 import {
+  AiVoicePatience,
   utteranceWays,
   DRIVE_NOTE_BY,
   bookAudioOverview,
@@ -292,4 +293,29 @@ test('an utterance is spoken by a recording, the AI voice or the device, in that
   assert.deepEqual(utteranceWays({ voice: 'ai', lang: 'fa-IR', hasRecording: false, provider: 'openrouter' }), ['device'], 'OpenRouter does not speak Persian');
   assert.deepEqual(utteranceWays({ voice: 'ai', lang: 'fa-IR', hasRecording: false, provider: 'gemini' }), ['ai', 'device']);
   assert.deepEqual(utteranceWays({ voice: 'device', lang: 'fa-IR', hasRecording: true, provider: 'gemini' }), ['device']);
+});
+
+test('a late AI voice is waited for once, then only asked until it answers', async () => {
+  const patience = new AiVoicePatience(20);
+  assert.equal(await patience.wait(Promise.resolve('sound')), 'sound');
+  let answer: (v: string) => void = () => undefined;
+  const hanging = new Promise<string>(resolve => { answer = resolve; });
+  assert.equal(await patience.wait(hanging), null, 'given up after the patience');
+  assert.equal(patience.mayAsk(), false, 'one request is out: no more are sent');
+  answer('late sound');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(patience.mayAsk(), true);
+  assert.equal(await patience.wait(Promise.resolve('again')), 'again', 'it answers again and is waited for again');
+
+  // It failed after nobody waited: the next one is asked but not waited for.
+  let fail: (e: Error) => void = () => undefined;
+  assert.equal(await patience.wait(new Promise<string>((_, reject) => { fail = reject; })), null);
+  fail(new Error('timeout'));
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(patience.mayAsk(), true);
+  const started = Date.now();
+  assert.equal(await patience.wait(new Promise<string>(() => undefined)), null);
+  assert.ok(Date.now() - started < 15);
+  // A failure in time is passed on.
+  await assert.rejects(new AiVoicePatience(20).wait(Promise.reject(new Error('quota'))), /quota/);
 });

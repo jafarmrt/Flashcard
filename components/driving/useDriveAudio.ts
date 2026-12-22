@@ -7,8 +7,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Settings } from '../../types';
 import type { DirectedPiecePayload, ReadAloudVoice } from '../../services/readAloud';
-import { aiSpeechWithMeta, speechProvider } from '../../services/aiSpeech';
-import { utteranceWays } from '../../services/drivingMode';
+import { aiSpeechWithMeta, keptAiSpeech, speechProvider } from '../../services/aiSpeech';
+import { AiVoicePatience, utteranceWays } from '../../services/drivingMode';
 import { isSpeechSupported, speakText, stopSpeech } from '../../services/ttsService';
 
 // A short silent WAV: played on the first tap so that later playback, which
@@ -48,6 +48,8 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
   // removed the element's handlers, so its promise never settled and the
   // loop that awaited it stayed suspended for good, one per pause or skip.
   const settleRef = useRef<((ok: boolean) => void) | null>(null);
+
+  const patienceRef = useRef(new AiVoicePatience());
 
   const revokeUrls = useCallback(() => {
     if (urlRef.current) {
@@ -128,8 +130,15 @@ export function useDriveAudio(getConfig: () => DriveAudioConfig, onFromCache: (f
       if (way === 'ai') {
         try {
           // aiSpeechWithMeta keeps every clip on the device (services/speechCache).
-          const { blob, fromCache } = await aiSpeechWithMeta(text, settings, false, opts.directed);
+          // Without a device voice to fall back on, the answer is waited for.
+          const kept = await keptAiSpeech(text, settings, opts.directed);
+          const patience = patienceRef.current;
+          if (!kept && isSpeechSupported() && !patience.mayAsk()) { onFromCache(false); continue; }
+          const asked = kept ? null : aiSpeechWithMeta(text, settings, false, opts.directed);
+          const made = asked && (isSpeechSupported() ? await patience.wait(asked) : await asked);
           if (!current()) return false;
+          if (!kept && !made) { onFromCache(false); continue; }
+          const { blob, fromCache } = made || { blob: kept!, fromCache: true };
           onFromCache(fromCache);
           if (opts.prefetchNext?.trim() || opts.prefetchNextDirected) {
             aiSpeechWithMeta(opts.prefetchNext || '…', settings, false, opts.prefetchNextDirected).catch(() => undefined);

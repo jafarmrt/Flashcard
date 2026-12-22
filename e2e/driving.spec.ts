@@ -64,3 +64,39 @@ test('driving mode reads the book sentence by sentence, pauses and resumes at th
   }))).toBe('saved');
   expect(errors).toEqual([]);
 });
+
+test('when the AI voice does not answer, driving mode goes on with the device voice', async ({ page }) => {
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    (window as any).__spoken = spoken;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fake = {
+      speak(u: any) { spoken.push(u.text); timer = setTimeout(() => u.onend?.(), 250); },
+      cancel() { if (timer) clearTimeout(timer); },
+      pause() {}, resume() {}, getVoices() { return []; },
+      speaking: false, pending: false, paused: false,
+      addEventListener() {}, removeEventListener() {},
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
+  });
+  let asked = 0;
+  await page.route('**/api/proxy', route => {
+    if (route.request().postDataJSON()?.action !== 'ai-speech') return route.fallback();
+    asked++; // and never answered
+  });
+  // Long enough for several of the AI voice's pieces (a few sentences each).
+  const text = Array.from({ length: 8 }, (_, i) => `Part ${i + 1} begins here. ${SENTENCES.join(' ')}`).join('\n\n');
+  await register(page);
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('Drive story');
+  await page.getByPlaceholder('Paste an English text here…').fill(text);
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await openTab(page, 'من');
+  await page.locator('main').getByText('حالت رانندگی', { exact: true }).first().tap();
+  await page.getByRole('button', { name: 'هوش مصنوعی' }).first().tap();
+  await page.getByRole('button', { name: /شروع شنیدن/ }).tap();
+  // One wait of ten seconds at most, then the whole section at its pace.
+  await expect.poll(() => page.evaluate(() => (window as any).__spoken.some((s: string) => s.includes('Part 8 begins'))), { timeout: 16_000 }).toBe(true);
+  expect(await page.evaluate(() => (window as any).__spoken.length)).toBeGreaterThan(2);
+  expect(asked, 'one request is out, no more are sent').toBe(1);
+});
