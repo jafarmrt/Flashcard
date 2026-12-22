@@ -12,6 +12,7 @@
 // Storage, the user's data and the Telegram API come in as `TgDeps`, so this
 // file has no knowledge of Redis or files and can be tested with fakes.
 
+import { posLabel } from '../services/cardFields.js';
 import { randomUUID, randomBytes } from 'crypto';
 import { reschedule } from '../services/cardSchedule.js';
 import { answerCard, isDue, isNewCard, previewIntervals, RELEARN_STEP_MINUTES } from '../services/srsService.js';
@@ -143,7 +144,7 @@ const boldIn = (sentence: string, word: string): string => {
 };
 
 export const questionText = (card: Row, place: { sentence: string; title?: string }, n: number, total: number): string => {
-  const head = [`<b>${esc(card.front)}</b>`, [card.pronunciation, card.partOfSpeech].filter(Boolean).map(esc).join(' · ')].filter(Boolean).join('   ');
+  const head = [`<b>${esc(card.front)}</b>`, [card.pronunciation, posLabel(card.partOfSpeech)].filter(Boolean).map(esc).join(' · ')].filter(Boolean).join('   ');
   const lines = [head];
   if (place.sentence) lines.push('', `<i>${boldIn(clip(place.sentence, 400), String(card.front))}</i>`);
   if (place.title) lines.push(`— ${esc(place.title)}`);

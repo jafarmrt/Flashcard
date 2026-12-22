@@ -9,6 +9,7 @@
 // maps every option label back to its English headword so mistake tracking
 // works the same across English and Persian option buttons.
 
+import { samePartOfSpeech } from './cardFields';
 import type { Flashcard } from '../types';
 import type { CardPlace } from './library';
 import { clozeFor } from './cloze.js';
@@ -60,7 +61,7 @@ const standsIn = (sentence: string, term: string): boolean => {
 const wrongChoices = (card: Flashcard, words: Flashcard[], sentence: string, random: () => number): Flashcard[] => {
   const others = shuffle(words.filter(c => c.id !== card.id && !same(c.front, card.front) && !same(c.back, card.back)
     && (c.kind || 'word') === (card.kind || 'word') && !(sentence && standsIn(sentence, c.front))), random)
-    .sort((a, b) => Number((b.partOfSpeech || '') === (card.partOfSpeech || '')) - Number((a.partOfSpeech || '') === (card.partOfSpeech || '')));
+    .sort((a, b) => Number(samePartOfSpeech(b.partOfSpeech, card.partOfSpeech)) - Number(samePartOfSpeech(a.partOfSpeech, card.partOfSpeech)));
   const out: Flashcard[] = [];
   for (const c of others) {
     if (!out.some(o => same(o.front, c.front) || same(o.back, c.back))) out.push(c);

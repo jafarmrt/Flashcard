@@ -107,7 +107,7 @@ const App: React.FC = () => {
         handleStartSourceReview, handleReviewCards, handlePrestudyChapter,
         handleSaveChapterExtractedCards, handleOpenExtractFromLibrary,
         overlayEdit, openCardEditor, closeCardEditor, saveOverlayEdit,
-        handleFillExtras, handleStopFillExtras, extrasProgress, handleSaveCardContent, handleApplyImprovements,
+        handleFillExtras, handleStopFillExtras, extrasProgress, handleSaveCardContent, handleStandardizeCards, handleApplyImprovements,
         handleDeleteNote, handleSaveDriveCard, handleOpenBookChunkById, handleStartCustomStudy, handleSaveAudioPosition,
         themeExercises, handleSaveThemeExercise, handleDeleteThemeExercise,
         studyLessons, handleSaveStudyLesson, handleDeleteStudyLesson,
@@ -525,6 +525,7 @@ const App: React.FC = () => {
                     onStopFillExtras={handleStopFillExtras}
                     aiSources={cardSources.filter(s => s.kind === 'ai')}
                     onApplyImprovements={handleApplyImprovements}
+                    onStandardize={handleStandardizeCards}
                     extrasProgress={extrasProgress}
                 />;
         }

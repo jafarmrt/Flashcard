@@ -4,11 +4,12 @@
 
 import type { CardKind, Settings } from '../types';
 
-export const CARD_KINDS: CardKind[] = ['word', 'phrase', 'collocation', 'idiom', 'expression', 'slang', 'grammar'];
+export const CARD_KINDS: CardKind[] = ['word', 'phrase', 'multiword', 'collocation', 'idiom', 'expression', 'slang', 'grammar'];
 
 export const KIND_LABEL: Record<CardKind, string> = {
   word: 'واژه',
   phrase: 'فعل عبارتی',
+  multiword: 'عبارت',
   collocation: 'کالوکیشن',
   idiom: 'ایدیوم',
   expression: 'اصطلاح',
@@ -20,6 +21,7 @@ export const KIND_LABEL: Record<CardKind, string> = {
 export const KIND_EXAMPLE: Record<CardKind, string> = {
   word: 'reluctant',
   phrase: 'give up, carry out',
+  multiword: 'civil war, in advance',
   collocation: 'make a decision, heavy rain',
   idiom: 'spill the beans',
   expression: 'no wonder, by the way',
@@ -29,6 +31,7 @@ export const KIND_EXAMPLE: Record<CardKind, string> = {
 
 export const parseCardKind = (value: unknown): CardKind | undefined => {
   const kind = String(value || '').trim().toLowerCase();
+  if (kind === 'phrasal verb') return 'phrase';
   return (CARD_KINDS as string[]).includes(kind) ? (kind as CardKind) : undefined;
 };
 

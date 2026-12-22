@@ -9,14 +9,15 @@ import type { AiRequestOptions } from './geminiService';
 import { parseJsonFromAiResponse } from './geminiService';
 import { aiGenerate } from './aiClient';
 import { aiOrigin } from './aiSettings';
-import { extrasPromptLines, replyPlaces } from './cardExtras';
+import { EXTRA_FIELDS, extrasPromptLines, replyPlaces } from './cardExtras';
+import { parsePartOfSpeech, POS_CHOICES } from './cardFields';
 
 export { replyPlaces };
 import { CardProposal, FIELD_NAMES, parseCardRefresh, proposalChanges, RefreshField, FieldChange } from './cardRefresh';
 
 // The parts a batch can improve, in the order they are offered.
 export const IMPROVE_FIELDS = [
-  'back', 'notes', 'definition', 'exampleSentenceTarget', 'collocations',
+  'back', 'notes', 'definition', 'exampleSentenceTarget', 'exampleMeanings', 'collocations', 'usage', 'countability',
   'synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference',
   'pronunciation', 'partOfSpeech', 'level',
 ] as const satisfies readonly RefreshField[];
@@ -35,11 +36,22 @@ export const improveBatchSize = (mode: ImproveMode, fields: ImproveField[]): num
   mode === 'empty' ? (fields.length <= 4 ? 10 : fields.length <= 8 ? 6 : 4) : fields.length > 6 ? 4 : 6;
 
 const isEmpty = (value: unknown): boolean =>
-  value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && value.length === 0);
+  value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && value.every(v => v === ''));
+
+// What a card has no use for is not paid for: a verb is not countable,
+// sentences it does not have need no translation, and new sentences bring
+// their own.
+const applies = (card: Flashcard, field: ImproveField, asked: ImproveField[]): boolean => {
+  if (field === 'countability') return (parsePartOfSpeech(card.partOfSpeech) ?? 'noun') === 'noun';
+  if (field === 'exampleMeanings') return !!card.exampleSentenceTarget?.length && !asked.includes('exampleSentenceTarget');
+  return true;
+};
 
 // The parts of one card to ask about.
-export const fieldsToAsk = (card: Flashcard, fields: ImproveField[], mode: ImproveMode): ImproveField[] =>
-  mode === 'all' ? fields : fields.filter(f => isEmpty(card[f]));
+export const fieldsToAsk = (card: Flashcard, fields: ImproveField[], mode: ImproveMode): ImproveField[] => {
+  const asked = mode === 'all' ? fields : fields.filter(f => isEmpty(card[f]));
+  return asked.filter(f => applies(card, f, asked));
+};
 
 // Cards worth a request: not grammar (they have their own fields), not
 // deleted, and with something to ask.
@@ -53,7 +65,7 @@ export const improveRequestCount = (cards: number, mode: ImproveMode, fields: Im
 
 // The reply's key for each part (the same keys the one-card refill uses).
 const REPLY_KEY: Record<ImproveField, string> = {
-  back: 'translation', notes: 'notes', definition: 'definitions', exampleSentenceTarget: 'examples',
+  back: 'translation', notes: 'notes', definition: 'definitions', exampleSentenceTarget: 'examples', exampleMeanings: 'exampleMeanings', usage: 'usage', countability: 'countability',
   collocations: 'collocations', synonyms: 'synonyms', commonMistake: 'commonMistake', register: 'register',
   wordFamily: 'wordFamily', wordRoot: 'wordRoot', reference: 'reference', pronunciation: 'pronunciation', partOfSpeech: 'partOfSpeech', level: 'level',
 };
@@ -62,20 +74,19 @@ const GUIDE: Partial<Record<ImproveField, string>> = {
   back: '"translation": the best short, natural Persian meaning (in the sense of the sentence when one is given)',
   notes: '"notes": a short Persian note that helps remember it (root, a similar Persian word, a usage tip)',
   definition: '"definitions": 1 or 2 short, clear English definitions',
-  exampleSentenceTarget: '"examples": 2 short, natural English example sentences',
+  exampleSentenceTarget: '"examples": 2 short, natural English example sentences, each {"text": English, "meaning": its natural Persian translation}',
+  exampleMeanings: '"exampleMeanings": the natural Persian translation of each of the card\'s example sentences, a list in the same order and of the same length',
   collocations: '"collocations": up to 4 common expressions with it, each {"phrase": English, "meaning": Persian}',
   pronunciation: '"pronunciation": IPA between slashes, e.g. /ˈwɜːrd/',
-  partOfSpeech: '"partOfSpeech": noun, verb, adjective, adverb, phrasal verb, idiom…',
+  partOfSpeech: `"partOfSpeech": one of ${POS_CHOICES}; "" for an idiom or a saying`,
   level: '"level": its CEFR level, one of A1 A2 B1 B2 C1 C2',
 };
-
-const EXTRA_KEYS = ['synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference'] as const;
 
 const shown = (value: unknown): string => JSON.stringify(value);
 
 export const buildImprovePrompt = (cards: Flashcard[], fields: ImproveField[], mode: ImproveMode): string => {
   const guides = fields.filter(f => GUIDE[f]).map(f => `- ${GUIDE[f]}`);
-  const extras = fields.filter(f => (EXTRA_KEYS as readonly string[]).includes(f));
+  const extras = fields.filter(f => (EXTRA_FIELDS as readonly string[]).includes(f));
   const extraLines = extrasPromptLines().split('\n').filter(line => extras.some(f => line.includes(`"${f}"`)));
   const items = cards.map((c, n) => {
     const ask = fieldsToAsk(c, fields, mode);
@@ -83,6 +94,7 @@ export const buildImprovePrompt = (cards: Flashcard[], fields: ImproveField[], m
     return [
       `${n + 1}. term: ${shown(c.front)}${c.back && !ask.includes('back') ? ` (Persian meaning on the card: ${shown(c.back)})` : ''}`,
       ...(c.sourceSentence ? [`   sentence: ${shown(c.sourceSentence)}`] : []),
+      ...(ask.includes('exampleMeanings') ? [`   example sentences: ${shown(c.exampleSentenceTarget)}`] : []),
       `   give: ${ask.map(f => REPLY_KEY[f]).join(', ')}`,
       ...now,
     ].join('\n');

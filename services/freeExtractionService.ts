@@ -3,6 +3,7 @@
 // hard words by frequency, phrasal verbs a dictionary knows, then one lookup per
 // term for meaning, IPA, audio, Persian translation and common expressions.
 
+import { inferKind, standardCard } from './cardFields';
 import { ExtractedWordCard } from '../types';
 import { callProxy } from './apiService';
 import { dictionaryOrigin } from './aiSettings';
@@ -67,7 +68,7 @@ const runLimited = async <T, R>(items: T[], limit: number, fn: (item: T) => Prom
   return results;
 };
 
-export const enrichmentToCard = (term: string, sentence: string | undefined, e: FreeEnrichment, kind: ExtractedWordCard['kind']): ExtractedWordCard => ({
+export const enrichmentToCard = (term: string, sentence: string | undefined, e: FreeEnrichment, kind: ExtractedWordCard['kind']): ExtractedWordCard => standardCard<ExtractedWordCard>({
   front: e.headword || term,
   back: e.translation,
   pronunciation: e.pronunciation,
@@ -76,7 +77,7 @@ export const enrichmentToCard = (term: string, sentence: string | undefined, e: 
   exampleSentenceTarget: e.examples.slice(0, 2),
   notes: '',
   // A phrase the dictionary calls an idiom or slang becomes that kind of card.
-  kind: kind === 'phrase' && e.kindHint ? e.kindHint : kind,
+  kind: (kind === 'phrase' || kind === 'multiword') && e.kindHint ? e.kindHint : kind === 'multiword' ? inferKind(term, e.partOfSpeech) : kind,
   sourceSentence: sentence,
   collocations: e.collocations,
   audioSrc: e.audioUrl,

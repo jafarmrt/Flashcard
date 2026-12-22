@@ -8,6 +8,9 @@ import type { RefreshSource } from '../services/cardRefresh';
 import { displayDeckName } from '../services/drivingMode';
 import { cardHasTheme, normalizeThemes, themeSummaries } from '../services/wordThemes';
 import { ImproveCardsPanel, type ImprovementPick } from './ImproveCardsPanel';
+import { StandardizePanel } from './StandardizePanel';
+import { standardPlan } from '../services/cardFields';
+import type { PartOfSpeech } from '../types';
 import { ConfirmDeleteCards } from './common/ConfirmDeleteCards';
 
 interface FlashcardListProps {
@@ -27,6 +30,7 @@ interface FlashcardListProps {
   onStopFillExtras?: () => void;
   aiSources?: RefreshSource[]; // the AI services set up on this device, for improving cards
   onApplyImprovements?: (picks: ImprovementPick[]) => Promise<void>;
+  onStandardize?: (picks: Map<string, PartOfSpeech>) => Promise<boolean>; // old cards' fields to their standard form
 }
 
 const EditIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>;
@@ -69,8 +73,10 @@ const CardSource: React.FC<{ places?: CardPlace[]; origin: string | null }> = ({
 
 const control = 'block w-full min-h-[44px] rounded-xl border border-stone-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm text-ink dark:text-white focus:border-brand-500 focus:outline-none';
 
-const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes = [], onEdit, onDelete, onBackToDecks, onCompleteCard, onAutoFixAll, onStopAutoFix, autoFixProgress, places, onFillExtras, extrasProgress, onStopFillExtras, aiSources, onApplyImprovements }) => {
+const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes = [], onEdit, onDelete, onBackToDecks, onCompleteCard, onAutoFixAll, onStopAutoFix, autoFixProgress, places, onFillExtras, extrasProgress, onStopFillExtras, aiSources, onApplyImprovements, onStandardize }) => {
   const [improving, setImproving] = useState(false);
+  const [standardizing, setStandardizing] = useState(false);
+  const plan = useMemo(() => standardPlan(cards), [cards]);
   const [show, setShow] = useState<'all' | 'leech' | 'no-extras'>('all');
   const [sortKey, setSortKey] = useState<string>('front-asc');
   const [selectedDeckId, setSelectedDeckId] = useState<string>('all');
@@ -263,6 +269,21 @@ const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes
 
         {improving && onApplyImprovements && aiSources && (
             <ImproveCardsPanel cards={sortedCards} sources={aiSources} onApply={onApplyImprovements} onClose={() => setImproving(false)} />
+        )}
+
+        {onStandardize && (plan.cards > 0 || plan.unclear.length > 0) && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white dark:bg-slate-800 p-4">
+                <p className="flex-1 min-w-[12rem] text-sm text-ink dark:text-slate-200">
+                    نقش دستوری، نوع یا شکل نوشتن بعضی از کارت‌های قدیمی یکدست نیست.
+                </p>
+                <button type="button" onClick={() => setStandardizing(true)}
+                    className="min-h-[44px] px-4 rounded-xl text-sm font-bold text-brand-700 dark:text-brand-200 bg-brand-50 dark:bg-brand-900/40 hover:bg-brand-100">
+                    دیدن گزارش
+                </button>
+            </div>
+        )}
+        {standardizing && onStandardize && (
+            <StandardizePanel plan={plan} onApply={onStandardize} onClose={() => setStandardizing(false)} />
         )}
 
         <details className="rounded-2xl bg-white dark:bg-slate-800 px-4 py-3 text-sm text-ink dark:text-slate-200">

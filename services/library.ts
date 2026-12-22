@@ -6,7 +6,7 @@
 import type { CardOrigin, Chapter, ChapterText, Deck, Flashcard, Occurrence, Source, SourceKind, TextDoc } from '../types';
 import { findSentence, splitIntoChunks, wordCount } from './textChunker.js';
 import { baseGuesses, fitsPartOfSpeech, termWords, tokensOf, type FormRole } from './lemma.js';
-import { cardForTerm } from './cardLookup.js';
+import { addBareTerms, cardForTerm } from './cardLookup.js';
 import { normalizeTerm } from './vocabMerge.js';
 
 export interface ChapterInput {
@@ -180,6 +180,7 @@ export const cardIndex = (cards: Flashcard[]): Map<string, Flashcard> => {
     const key = normalizeTerm(card.front);
     if (key && !map.has(key)) map.set(key, card);
   }
+  addBareTerms(map, cards);
   return map;
 };
 

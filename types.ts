@@ -42,7 +42,14 @@ export interface UserAchievement {
 // What a card teaches: a single word, a phrasal verb or other multi-word
 // phrase, a collocation ("make a decision"), an idiom ("spill the beans"), a
 // fixed expression ("no wonder"), slang, or a grammar structure.
-export type CardKind = 'word' | 'phrase' | 'collocation' | 'idiom' | 'expression' | 'slang' | 'grammar';
+// 'phrase' is a phrasal or other multi-word verb; a term of several words
+// that is none of the others ("civil war", "in advance") is 'multiword'.
+export type CardKind = 'word' | 'phrase' | 'multiword' | 'collocation' | 'idiom' | 'expression' | 'slang' | 'grammar';
+
+// What is stored in `partOfSpeech` (services/cardFields). The field itself is
+// a string: old cards may still hold another spelling, or several.
+export type PartOfSpeech = 'noun' | 'verb' | 'adjective' | 'adverb' | 'pronoun' | 'preposition' | 'conjunction' | 'determiner' | 'interjection';
+export type Countability = 'countable' | 'uncountable' | 'both';
 
 // Another common expression the term appears in, e.g. "make a decision".
 export interface Collocation {
@@ -66,6 +73,8 @@ export interface WordFamilyMember {
 // The extra sections of a card (services/cardExtras).
 export interface CardExtras {
   synonyms?: Synonym[];
+  usage?: string[]; // English patterns it is used in: "depend on sth", "avoid doing sth"
+  countability?: Countability; // nouns only
   commonMistake?: string; // Persian: a mistake Persian speakers often make with the term
   register?: string; // Persian: formal or informal, British or American, how common
   wordFamily?: WordFamilyMember[];
@@ -93,6 +102,7 @@ export interface Flashcard extends CardExtras {
   partOfSpeech?: string;
   definition?: string[];
   exampleSentenceTarget?: string[];
+  exampleMeanings?: string[]; // Persian, one per example in the same order, '' where unknown (services/examples)
   notes?: string;
   themes?: string[]; // Thematic bundles this card belongs to, independent of deckId (services/wordThemes)
   kind?: CardKind;
@@ -310,6 +320,7 @@ export interface ExtractedWordCard extends CardExtras {
   partOfSpeech?: string;
   definition?: string[];
   exampleSentenceTarget?: string[];
+  exampleMeanings?: string[];
   notes?: string;
   themes?: string[];
   kind?: CardKind;

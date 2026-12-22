@@ -76,6 +76,9 @@ export async function seedDueCards(page: Page, count: number, extra: Record<stri
   expect(status).toBe(200);
   await page.reload();
   await expect(page.getByText(/سلام/)).toBeVisible();
+  // The greeting can show before the cards are here; a check that counted
+  // the cards then got one too few.
+  await expect.poll(() => countRows(page, 'flashcards')).toBeGreaterThanOrEqual(count);
 }
 
 // Rows in one of the app's IndexedDB tables on this page.

@@ -14,13 +14,15 @@ import { lookupDictionary } from './dictionaryService';
 import { dictionaryList } from './dictSettings';
 import { DictionaryId, dictionaryInfo, DICTIONARY_IDS } from './dictionaryCatalog';
 import { freeEnrich } from './freeExtractionService';
+import { COUNTABILITY_LABEL, parseCountability, posLabel, POS_CHOICES, standardPartOfSpeech } from './cardFields';
+import { exampleFields, examplesOf, examplesText, parseExamples } from './examples';
 import { CEFR, levelOfFrequency } from './wordLevel';
 
 // The parts of a card a source can fill again.
 export type RefreshField =
-  | 'back' | 'notes' | 'pronunciation' | 'partOfSpeech' | 'definition' | 'exampleSentenceTarget'
+  | 'back' | 'notes' | 'pronunciation' | 'partOfSpeech' | 'definition' | 'exampleSentenceTarget' | 'exampleMeanings'
   | 'collocations' | 'audioSrc' | 'level' | 'grammarPattern' | 'practicePrompt'
-  | 'synonyms' | 'commonMistake' | 'register' | 'wordFamily' | 'wordRoot' | 'reference';
+  | 'usage' | 'countability' | 'synonyms' | 'commonMistake' | 'register' | 'wordFamily' | 'wordRoot' | 'reference';
 
 export const FIELD_NAMES: Record<RefreshField, string> = {
   back: 'معنی فارسی',
@@ -29,6 +31,7 @@ export const FIELD_NAMES: Record<RefreshField, string> = {
   partOfSpeech: 'نقش دستوری',
   definition: 'تعریف انگلیسی',
   exampleSentenceTarget: 'جملهٔ مثال',
+  exampleMeanings: 'ترجمهٔ مثال‌ها',
   collocations: 'ترکیب‌های رایج',
   audioSrc: 'صدای تلفظ',
   level: 'سطح',
@@ -37,12 +40,12 @@ export const FIELD_NAMES: Record<RefreshField, string> = {
   ...EXTRA_NAMES,
 };
 
-const FIELD_ORDER: RefreshField[] = ['back', 'notes', 'grammarPattern', 'practicePrompt', 'pronunciation', 'partOfSpeech', 'level', 'definition', 'exampleSentenceTarget', 'collocations', 'commonMistake', 'register', 'synonyms', 'wordFamily', 'wordRoot', 'reference', 'audioSrc'];
+const FIELD_ORDER: RefreshField[] = ['back', 'notes', 'grammarPattern', 'practicePrompt', 'pronunciation', 'partOfSpeech', 'level', 'usage', 'countability', 'definition', 'exampleSentenceTarget', 'exampleMeanings', 'collocations', 'commonMistake', 'register', 'synonyms', 'wordFamily', 'wordRoot', 'reference', 'audioSrc'];
 
 export type CardContent = Pick<Flashcard, 'front' | 'back'> & Partial<Pick<Flashcard,
-  'notes' | 'themes' | 'pronunciation' | 'partOfSpeech' | 'definition' | 'exampleSentenceTarget' | 'collocations' | 'audioSrc'
+  'notes' | 'themes' | 'pronunciation' | 'partOfSpeech' | 'definition' | 'exampleSentenceTarget' | 'exampleMeanings' | 'collocations' | 'audioSrc'
   | 'level' | 'grammarPattern' | 'practicePrompt' | 'kind' | 'sourceSentence' | 'origin'
-  | 'synonyms' | 'commonMistake' | 'register' | 'wordFamily' | 'wordRoot' | 'reference'>>;
+  | 'usage' | 'countability' | 'synonyms' | 'commonMistake' | 'register' | 'wordFamily' | 'wordRoot' | 'reference'>>;
 
 export type CardProposal = Partial<Pick<Flashcard, RefreshField>> & { origin: CardOrigin };
 
@@ -93,19 +96,19 @@ Reply with one JSON object:
 ${grammar ? `- "pattern": the structure as a short formula, e.g. "had + past participle"
 - "practice": a Persian instruction asking the learner to write one English sentence with this structure
 ` : `- "pronunciation": IPA between slashes, e.g. /ˈwɜːrd/
-- "partOfSpeech": noun, verb, adjective, adverb, phrasal verb, idiom…
+- "partOfSpeech": one of ${POS_CHOICES}; "" for an idiom or a saying
 - "level": its CEFR level, one of A1 A2 B1 B2 C1 C2
 - "collocations": up to 4 common expressions with it, each {"phrase": English, "meaning": Persian}
 ${extrasPromptLines()}
 `}- "definitions": 1 or 2 short English definitions
-- "examples": 2 short natural English example sentences`;
+- "examples": 2 short natural English example sentences, each {"text": English, "meaning": its natural Persian translation}`;
 };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const texts = (v: unknown, max: number): string[] =>
   (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).map(text).filter(Boolean).slice(0, max);
 
-export const parseCardRefresh = (parsed: any, card: Pick<CardContent, 'kind'> & { front?: string }): Omit<CardProposal, 'origin'> => {
+export const parseCardRefresh = (parsed: any, card: Partial<Pick<CardContent, 'kind' | 'front' | 'exampleSentenceTarget'>>): Omit<CardProposal, 'origin'> => {
   const p = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   const out: Omit<CardProposal, 'origin'> = {};
   const set = <K extends RefreshField>(key: K, value: Flashcard[K] | undefined) => {
@@ -115,13 +118,22 @@ export const parseCardRefresh = (parsed: any, card: Pick<CardContent, 'kind'> & 
   set('back', text(p.translation));
   set('notes', text(p.notes));
   set('definition', texts(p.definitions, 3));
-  set('exampleSentenceTarget', texts(p.examples, 3));
+  const examples = parseExamples(p.examples);
+  if (examples.length) {
+    const fields = exampleFields(examples);
+    set('exampleSentenceTarget', fields.exampleSentenceTarget);
+    set('exampleMeanings', fields.exampleMeanings);
+  } else if (Array.isArray(p.exampleMeanings) && p.exampleMeanings.length === card.exampleSentenceTarget?.length) {
+    // Translations of the sentences the card has, one for each in order.
+    const meanings = p.exampleMeanings.map(text);
+    if (meanings.some(Boolean)) set('exampleMeanings', meanings);
+  }
   if (card.kind === 'grammar') {
     set('grammarPattern', text(p.pattern));
     set('practicePrompt', text(p.practice));
   } else {
     set('pronunciation', text(p.pronunciation));
-    set('partOfSpeech', text(p.partOfSpeech));
+    set('partOfSpeech', standardPartOfSpeech(p.partOfSpeech));
     const level = text(p.level).toUpperCase();
     if ((CEFR as string[]).includes(level)) out.level = level as CefrLevel;
     const collocations: Collocation[] = (Array.isArray(p.collocations) ? p.collocations : [])
@@ -156,7 +168,7 @@ export const refreshWithDictionary = async (card: CardContent, which: 'all' | Di
     return {
       ...(e.translation ? { back: e.translation } : {}),
       ...(e.pronunciation ? { pronunciation: e.pronunciation } : {}),
-      ...(e.partOfSpeech ? { partOfSpeech: e.partOfSpeech } : {}),
+      ...(standardPartOfSpeech(e.partOfSpeech) ? { partOfSpeech: standardPartOfSpeech(e.partOfSpeech) } : {}),
       ...(e.definitions.length ? { definition: e.definitions.slice(0, 3) } : {}),
       ...(e.examples.length ? { exampleSentenceTarget: e.examples.slice(0, 3) } : {}),
       ...(e.collocations.length ? { collocations: e.collocations.slice(0, 6) } : {}),
@@ -168,7 +180,7 @@ export const refreshWithDictionary = async (card: CardContent, which: 'all' | Di
   const d = await lookupDictionary(card.front, { source: which });
   return {
     ...(d.pronunciation && d.pronunciation !== '//' ? { pronunciation: d.pronunciation } : {}),
-    ...(d.partOfSpeech ? { partOfSpeech: d.partOfSpeech } : {}),
+    ...(standardPartOfSpeech(d.partOfSpeech) ? { partOfSpeech: standardPartOfSpeech(d.partOfSpeech) } : {}),
     ...(d.definitions.length ? { definition: d.definitions.slice(0, 3) } : {}),
     ...(d.exampleSentences.length ? { exampleSentenceTarget: d.exampleSentences.slice(0, 3) } : {}),
     ...(d.audioUrl ? { audioSrc: d.audioUrl } : {}),
@@ -200,6 +212,8 @@ export const refreshErrorText = (error: unknown, source: RefreshSource): string 
 
 export const shownValue = (field: RefreshField, value: unknown): string => {
   if (value === undefined || value === null) return '';
+  if (field === 'partOfSpeech') return posLabel(value);
+  if (field === 'countability') { const c = parseCountability(value); return c ? COUNTABILITY_LABEL[c] : ''; }
   if (field === 'synonyms') return synonymsText(value as Synonym[]);
   if (field === 'wordFamily') return familyText(value as WordFamilyMember[]);
   if (field === 'collocations') return (value as Collocation[]).map(c => (c.meaning ? `${c.phrase} = ${c.meaning}` : c.phrase)).join('\n');
@@ -217,7 +231,12 @@ export interface FieldChange {
 export const proposalChanges = (card: Partial<CardContent>, proposal: CardProposal): FieldChange[] =>
   FIELD_ORDER
     .filter(field => proposal[field] !== undefined)
-    .map(field => ({ field, current: shownValue(field, card[field]), proposed: shownValue(field, proposal[field]) }))
+    // New sentences come with their translations, as one change.
+    .filter(field => field !== 'exampleMeanings' || !proposal.exampleSentenceTarget)
+    .filter(field => field !== 'exampleSentenceTarget' || examplesOf(proposal).map(e => e.text).join('\n') !== examplesOf(card).map(e => e.text).join('\n') || !!proposal.exampleMeanings)
+    .map(field => (field === 'exampleSentenceTarget'
+      ? { field, current: examplesText(examplesOf(card)), proposed: examplesText(examplesOf(proposal)) }
+      : { field, current: shownValue(field, card[field]), proposed: shownValue(field, proposal[field]) }))
     .filter(change => change.proposed && change.proposed !== change.current);
 
 // The card with the picked fields taken from the proposal. When the meaning
@@ -227,6 +246,8 @@ export const applyProposal = <T extends Partial<CardContent>>(card: T, proposal:
   for (const field of fields) {
     if (proposal[field] !== undefined) (next as any)[field] = proposal[field];
   }
+  // Translations belong to their sentences: the old ones go with them.
+  if (fields.includes('exampleSentenceTarget') && proposal.exampleSentenceTarget) Object.assign(next, exampleFields(examplesOf(proposal)));
   if (fields.includes('back') && proposal.back !== undefined) next.origin = proposal.origin;
   return next;
 };

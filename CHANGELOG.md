@@ -9,6 +9,16 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.37.0] - 2026-12-22 - Tidier Cards, with How a Word Is Used
+- **One spelling for a card's fields:** A noun could be "noun", "n." or "N." on different cards, and the app took them for different things: the quiz's wrong choices were no longer of the same kind as the word, and verbs landed among the names in thematic bundles. The part of speech is now one of nine, picked from a list and shown in Persian, whatever source filled the card.
+- **«عبارت» as a kind of its own:** Every term of several words that was no idiom was called a phrasal verb. That name is now for verbs only; "civil war" and "in advance" are «عبارت». Words added in bulk get their kind too.
+- **Old cards, after you have seen the report:** The words list tells you when cards are not in the standard form and shows what would change. Nothing changes before you press the button; the account is synced and a backup file is saved first. Where the part of speech is not clear, you pick it.
+- **How a word is used:** Cards can hold patterns such as "depend on sth" and "avoid doing sth", and whether a noun is countable. New AI cards come with them; for older cards choose «الگوی کاربرد» in «بهبود».
+- **Translations of the examples:** Behind a tap in a review, so the English is read first.
+- **Irregular forms:** go, went, gone; child, children; good, better, best. The app knows them itself, so they show on old cards too, without AI.
+- **Cards written with sth or sb are found in books:** A card for "decide sth" is now the card of "decide" in the reader.
+- **CSV:** A definition or example with a ";" in it comes back whole, "a=b" expressions keep their meaning, and a kind written with a capital letter is read.
+
 ## [7.36.4] - 2026-12-22 - Lighter Sync, More of the Book on the Screen
 - **Far less data while driving and in lessons:** Every small step (a card rated, thirty seconds of a book heard) started a sync that read and wrote the whole account. During a sitting (reading, review, lesson, driving) changes now wait on the device and go together every five minutes, and at once when you leave the screen or the app.
 - **More text on each screen of the reader:** Lines stood far apart to leave room for the meanings above words. They are closer now, with the same type size and the meanings still clear of the line above, and the page's side margins are smaller on the phone.

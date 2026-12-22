@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { inferKind } from '../services/cardFields';
 import { extractKinds, KIND_LABEL } from '../services/cardKinds';
 import { Chapter, ChapterText, ExtractedWordCard, Flashcard, Settings, Source, TextNote } from '../types';
 import { newNote, noteQuote, notesAtWords, notesOfSection, savedTranslation } from '../services/notes';
@@ -316,6 +317,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       notes: s.notes || (changed ? '' : it.notes),
       collocations: changed ? [] : it.collocations,
       exampleSentenceTarget: changed ? [] : it.exampleSentenceTarget,
+      exampleMeanings: changed ? undefined : it.exampleMeanings,
       audioSrc: changed ? undefined : it.audioSrc,
       level: s.level || (changed ? undefined : it.level),
       notInDictionary: changed ? undefined : it.notInDictionary,
@@ -371,7 +373,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       // Looking up a word that has a card is the plainest sign it was not
       // remembered in the text: it comes back for review tomorrow.
       onCardLookedUp?.(own.id);
-      const item = toItem({ front: own.front, back: own.back, kind: own.kind || (single ? 'word' : 'phrase'), sourceSentence: sentence, selected: false, alreadyInDeck: true }, {
+      const item = toItem({ front: own.front, back: own.back, kind: own.kind || inferKind(own.front, own.partOfSpeech), sourceSentence: sentence, selected: false, alreadyInDeck: true }, {
         forms: single ? [surface] : [], ranges: single ? undefined : [[from, to]], at: from, tapped: term,
         ...(match!.exact ? {} : { viaForm: surface }),
       });
@@ -384,7 +386,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     // Asked for the word as written: only a card of exactly this word counts.
     const carded = (t: string) => (dictionary ? deckKeys.has(normalizeTerm(t)) : hasCard(t));
     const inDeck = carded(surface);
-    const temp = toItem({ front: term, back: '…', kind: single ? 'word' : 'phrase', sourceSentence: sentence, selected: false, alreadyInDeck: inDeck }, {
+    const temp = toItem({ front: term, back: '…', kind: single ? 'word' : 'multiword', sourceSentence: sentence, selected: false, alreadyInDeck: inDeck }, {
       forms: single ? [surface] : [], ranges: single ? undefined : [[from, to]], at: from, loading: true, tapped: term,
       ...(match && !match.sure ? { maybeCardId: match.card.id } : {}),
     });

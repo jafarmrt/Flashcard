@@ -1,3 +1,4 @@
+import { posLabel } from '../services/cardFields';
 import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { extractKinds, KIND_LABEL } from '../services/cardKinds';
 import type { Chapter, ChapterText, Deck, ExtractedWordCard, Settings, Source } from '../types';
@@ -1241,9 +1242,9 @@ export const AiTextExtractorView: React.FC<AiTextExtractorViewProps> = ({
 
                         {/* Clean zero-pill typographic metadata */}
                         <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-muted dark:text-slate-400 mt-0.5">
-                          {card.partOfSpeech && (
+                          {posLabel(card.partOfSpeech) && (
                             <bdi dir="ltr" className="font-en">
-                              {card.partOfSpeech}
+                              {posLabel(card.partOfSpeech)}
                             </bdi>
                           )}
                           {card.pronunciation && (

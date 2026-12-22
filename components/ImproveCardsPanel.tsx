@@ -37,9 +37,9 @@ const saveFields = (fields: ImproveField[]) => {
   try { localStorage.setItem(FIELDS_KEY, JSON.stringify(fields)); } catch { /* storage may be blocked */ }
 };
 
-const RTL_FIELDS: RefreshField[] = ['back', 'notes', 'commonMistake', 'register', 'wordRoot', 'reference'];
+const RTL_FIELDS: RefreshField[] = ['back', 'notes', 'commonMistake', 'register', 'wordRoot', 'reference', 'partOfSpeech', 'countability', 'exampleMeanings'];
 // English with Persian meanings after "=": each line finds its own direction.
-const MIXED_FIELDS: RefreshField[] = ['synonyms', 'wordFamily', 'collocations'];
+const MIXED_FIELDS: RefreshField[] = ['synonyms', 'wordFamily', 'collocations', 'exampleSentenceTarget'];
 
 const button = 'min-h-[44px] px-4 rounded-xl text-sm font-bold disabled:opacity-40';
 const quiet = `${button} text-ink dark:text-slate-200 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700`;
@@ -186,7 +186,7 @@ export const ImproveCardsPanel: React.FC<ImproveCardsPanelProps> = ({ cards, sou
                 : <>{fa(count)} کارت از {fa(candidates.length)} کارتِ این فهرست، با <b>{fa(requests)} درخواست</b> به <bdi dir="auto">{source?.name || '—'}</bdi>. کارت‌های گرامر جدا هستند و در این کار نمی‌آیند. برای کارت‌های دیگر، فهرست را با دسته، جست‌وجو یا «نمایش» محدود کن.</>}
             </p>
 
-            <div className="sticky bottom-0 -mx-5 sm:-mx-6 px-5 sm:px-6 py-3 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex flex-wrap gap-2 justify-end">
+            <div className="sticky -bottom-5 sm:-bottom-6 -mb-5 sm:-mb-6 -mx-5 sm:-mx-6 px-5 sm:px-6 py-3 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex flex-wrap gap-2 justify-end">
               <button type="button" onClick={onClose} className={quiet}>انصراف</button>
               <button type="button" onClick={run} disabled={!source || fields.length === 0 || candidates.length === 0} className={primary}>شروع بهبود</button>
             </div>
@@ -244,7 +244,7 @@ export const ImproveCardsPanel: React.FC<ImproveCardsPanelProps> = ({ cards, sou
                 </ul>
               </>
             )}
-            <div className="sticky bottom-0 -mx-5 sm:-mx-6 px-5 sm:px-6 py-3 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex flex-wrap gap-2 justify-end">
+            <div className="sticky -bottom-5 sm:-bottom-6 -mb-5 sm:-mb-6 -mx-5 sm:-mx-6 px-5 sm:px-6 py-3 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex flex-wrap gap-2 justify-end">
               <button type="button" onClick={onClose} className={quiet}>{results.length ? 'هیچ‌کدام را نمی‌خواهم' : 'بستن'}</button>
               {results.length > 0 && (
                 <button type="button" onClick={apply} disabled={saving || pickedCount === 0} className={primary}>
