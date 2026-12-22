@@ -176,7 +176,7 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
   useEffect(() => {
     if (card) {
       const { id: _id, deckId: _deck, repetition: _r, easinessFactor: _e, interval: _i, dueDate: _d, createdAt: _c, updatedAt: _u, isDeleted: _x,
-        stability: _s, difficulty: _df, lastReviewed: _l, lapses: _lp, ...content } = card;
+        stability: _s, difficulty: _df, lastReviewed: _l, lapses: _lp, contentAt: _ca, ratedAt: _ra, scheduledAt: _sa, ...content } = card;
       const data: FlashcardFormData = {
         ...content,
         // Older cards kept one string where there is now a list.

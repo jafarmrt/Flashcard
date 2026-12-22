@@ -160,8 +160,13 @@ const strip = <T extends Record<string, any>>(item: T): T => {
 // wins") until real time caught up. An edit is never later than the
 // server's clock, give or take a few minutes.
 export const CLOCK_SLACK_MS = 5 * 60 * 1000;
-const notInFuture = (row: Row, now: number): Row =>
-  row.updatedAt && time(row.updatedAt) > now + CLOCK_SLACK_MS ? { ...row, updatedAt: new Date(now).toISOString() } : row;
+const TIMES = ['updatedAt', 'contentAt', 'ratedAt', 'scheduledAt', 'lastReviewed']; // all but the first: cards (services/cardSchedule)
+const notInFuture = (row: Row, now: number): Row => {
+  const ahead = TIMES.filter(field => row[field] && time(row[field]) > now + CLOCK_SLACK_MS);
+  if (ahead.length === 0) return row;
+  const at = new Date(now).toISOString();
+  return { ...row, ...Object.fromEntries(ahead.map(field => [field, at])) };
+};
 
 // Deleted rows keep nothing of what they held (services/removedRows). Rows
 // deleted before that rule are emptied here, once, and go back to the

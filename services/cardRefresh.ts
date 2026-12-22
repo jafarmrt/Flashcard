@@ -9,6 +9,7 @@ import type { AiRequestOptions } from './geminiService';
 import { parseJsonFromAiResponse } from './geminiService';
 import { aiGenerate } from './aiClient';
 import { aiOrigin, dictionaryOrigin, providerInfo, providerKey, providerList, providerOptions, providerProblem } from './aiSettings';
+import { SCHEDULE_FIELDS } from './cardSchedule';
 import { lookupDictionary } from './dictionaryService';
 import { dictionaryList } from './dictSettings';
 import { DictionaryId, dictionaryInfo, DICTIONARY_IDS } from './dictionaryCatalog';
@@ -256,13 +257,11 @@ export const fillEmptyFields = (stored: Flashcard, found: Partial<Flashcard>): {
   return { card, filled };
 };
 
-const SCHEDULE_FIELDS = ['repetition', 'easinessFactor', 'interval', 'dueDate', 'stability', 'difficulty', 'lastReviewed', 'lapses'] as const;
-
 // An edited card's new content on one of a review session's copies of it,
 // each copy keeping its own schedule (an undo still restores the earlier one).
 export const withEditedContent = (copy: Flashcard, saved: Flashcard): Flashcard => {
   if (copy.id !== saved.id) return copy;
   const next: Flashcard = { ...saved };
-  for (const field of SCHEDULE_FIELDS) (next as any)[field] = copy[field];
+  for (const field of [...SCHEDULE_FIELDS, 'ratedAt', 'scheduledAt'] as const) (next as any)[field] = copy[field];
   return next;
 };

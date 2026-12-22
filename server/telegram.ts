@@ -13,6 +13,7 @@
 // file has no knowledge of Redis or files and can be tested with fakes.
 
 import { randomUUID, randomBytes } from 'crypto';
+import { reschedule } from '../services/cardSchedule.js';
 import { answerCard, isDue, isNewCard, previewIntervals, RELEARN_STEP_MINUTES } from '../services/srsService.js';
 import { DEFAULT_NEW_PER_DAY, newCardsStartedToday } from '../services/dailyQueue.js';
 import type { Flashcard, PerformanceRating, StudyLog } from '../types';
@@ -379,7 +380,7 @@ const rate = async (deps: TgDeps, username: string, state: TgLink, cardId: strin
     // reviewed in the app this morning, or one not due yet, keeps its
     // schedule on "Good"; it used to be stretched again by every answer here.
     const answered = answerCard(card, rating, now, state.tz);
-    const next: Flashcard = answered === card ? card : { ...answered, updatedAt: now.toISOString() };
+    const next: Flashcard = answered === card ? card : reschedule(card, answered, now.toISOString());
     shown = { card, next };
     const log: StudyLog = { uid: randomUUID(), cardId, date: localDay(now, state.tz), rating, source: 'telegram', at: now.toISOString() };
     return { ...(answered === card ? {} : { cards: [next as Row as any] }), studyHistory: [log] };

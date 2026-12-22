@@ -26,6 +26,7 @@ import { deviceSyncDeps, readLocalRows, SYNC_DB_TABLES } from '../services/local
 import { MAX_EPISODES, olderThanKept, removedEpisode } from '../services/podcastStore';
 import { noteHeard } from '../services/heardToday';
 import { removedLesson, removedNote, removedThemeExercise } from '../services/removedRows';
+import { reschedule } from '../services/cardSchedule';
 import { answerCard, bringBack, isDue, isNewCard } from '../services/srsService';
 import { applyIncomingSettings, stampChanges, toSyncedSettings } from '../services/settingsSync';
 import { applyServerKeys, localKeyEntries, markKeyChanges, withoutKeys } from '../services/keySync';
@@ -1482,7 +1483,7 @@ export const useAppLogic = () => {
         if (!card || card.isDeleted) return null;
         const back = bringBack(card);
         if (back === card) return null;
-        const updated = { ...back, updatedAt: new Date().toISOString() };
+        const updated = reschedule(card, back, new Date().toISOString(), false);
         await db.flashcards.put(updated);
         return updated;
       });
