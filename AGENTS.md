@@ -198,6 +198,16 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.36.3 (phase 3): services/pdfText `takeInitials` / `withInitial` (drop
+  caps: taken out before lines are made, given to the first line beside
+  them, whose x becomes the margin; `joinsInitial` decides "A man" or
+  "After"); `PdfMark.level` (pdfImport reads three levels) and
+  `chaptersFromMarks` (an entry over `DIVIDE_WORDS` with two or more entries
+  under it is divided; an entry starts at its title on its page);
+  `isContentsPage` only without bookmarks. When you make a test PDF with a
+  big first letter, look at it rendered: reportlab overlaps the next
+  paragraph.
+
 - 7.36.2 (phase 2): StudyView's rating buttons are `sticky` at the bottom
   (`aboveTabs` in a lesson, where the app's tabs show);
   services/drivingMode `AiVoicePatience` (used by useDriveAudio, so also by
@@ -525,7 +535,7 @@ approved four phases in order (each shown with its test results):
   a full card), the AI voice in driving hands over to the device voice
   after a few seconds (it waited up to 70 s), a tapped word never under
   its sheet.
-- 3: PDF drop caps (they mixed the first lines of a chapter), chapters from
+- 3 (7.36.3, done): PDF drop caps (they mixed the first lines of a chapter), chapters from
   the second level of the bookmarks.
 - 4: sync traffic while driving and in lessons (64-76 MB an hour measured),
   more text per screen in the reader, start buttons higher, small items.

@@ -45,13 +45,17 @@ export async function readPdf(data: ArrayBuffer, onPage?: (done: number, total: 
     let level = ((await doc.getOutline().catch(() => null)) || []) as OutlineNode[];
     while (level.length === 1 && level[0].items?.length) level = level[0].items;
     const marks: PdfMark[] = [];
-    for (const node of level) {
+    // With what stands under each entry (three levels at most): which of
+    // them become chapters is pdfText's `chaptersFromMarks`.
+    const flat = (nodes: OutlineNode[], depth: number): { node: OutlineNode; depth: number }[] =>
+      nodes.flatMap(node => [{ node, depth }, ...(depth < 2 && node.items?.length ? flat(node.items, depth + 1) : [])]);
+    for (const { node, depth } of flat(level, 0)) {
       try {
         const dest = typeof node.dest === 'string' ? await doc.getDestination(node.dest) : node.dest;
         const ref = Array.isArray(dest) ? dest[0] : null;
         if (ref == null) continue;
         const page = typeof ref === 'number' ? ref : await doc.getPageIndex(ref as Parameters<typeof doc.getPageIndex>[0]);
-        marks.push({ title: node.title, page });
+        marks.push({ title: node.title, page, level: depth });
       } catch {
         // An entry pointing nowhere is left out.
       }

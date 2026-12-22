@@ -18,8 +18,9 @@ export interface PdfItem { str: string; x: number; y: number; width: number; siz
 // A line of a page: `top` is from the page's top.
 export interface PdfLine { text: string; x: number; right: number; top: number; size: number }
 export interface PdfPage { lines: PdfLine[]; width: number; height: number }
-// An entry of the PDF's contents: its title and the page (from 0) it opens.
-export interface PdfMark { title: string; page: number }
+// An entry of the PDF's contents: its title, the page (from 0) it opens, and
+// how deep it stands (0: a part or a chapter; 1: under one).
+export interface PdfMark { title: string; page: number; level?: number }
 export interface PdfBook { pages: PdfPage[]; marks: PdfMark[]; title?: string; author?: string }
 export interface PdfParagraph { page: number; text: string; heading?: boolean }
 
@@ -55,11 +56,73 @@ const dominantSize = (items: { text?: string; str?: string; size: number }[]): n
   return best;
 };
 
+// --- A chapter's big first letter ---
+
+// Words that begin with a separate "A" or "I" and a word, or do not: the
+// letter's own shape does not say whether a space follows it.
+const A_WORDS = new Set(('about above according across after afternoon again against ago ah alas all almost alone along already also although altogether '
+  + 'always am amid among an and another any anybody anyone anything apart apparently april are around arriving as ask asked at august autumn away').split(' '));
+const I_WORDS = new Set(("if imagine immediately in indeed inside instead into is isn't it its it's i'm i'll i've i'd").split(' '));
+const joinsInitial = (initial: string, rest: string): boolean => {
+  const letter = initial.replace(/[^A-Z]/g, '');
+  if (letter !== 'A' && letter !== 'I') return true;
+  const [first = '', second = ''] = rest.split(/\s+/);
+  if (/^['’]/.test(first)) return true;
+  const word = (letter + first).toLowerCase().replace(/’/g, "'").replace(/[^a-z']+$/, '');
+  if ((letter === 'A' ? A_WORDS : I_WORDS).has(word)) return true;
+  // "LICE was": the first word goes on in capitals, the second does not.
+  return first.length > 1 && first === first.toUpperCase() && /[a-z]/.test(second);
+};
+
+// Takes the big first letters out of a page's pieces and gives them to the
+// line each belongs to. Such a letter is as tall as two or three lines, and
+// lines were made by baselines "close for its size": it pulled the lines
+// beside it into one, mixed word by word.
+const INITIAL = /^["“”'‘’(]?[A-Z]$/;
+const takeInitials = (items: PdfItem[]): { rest: PdfItem[]; initials: PdfItem[] } => {
+  const body = dominantSize(items) || 10;
+  const rest: PdfItem[] = [];
+  const initials: PdfItem[] = [];
+  const big = (it?: PdfItem) => !!it && it.size >= 1.6 * body && it.str.trim().length > 0;
+  for (let i = 0; i < items.length; i++) {
+    let it = items[i];
+    // A space in the letter's size reaches over the same lines; the gap says it.
+    if (it.size >= 1.6 * body && !it.str.trim()) continue;
+    // An opening quote is sometimes a piece of its own.
+    if (big(it) && /^["“'‘]$/.test(it.str.trim()) && big(items[i + 1]) && Math.abs(items[i + 1].y - it.y) < body) {
+      const next = items[++i];
+      it = { ...next, str: it.str.trim() + next.str, x: it.x, width: next.x + next.width - it.x };
+    }
+    const beside = (other: PdfItem) => other.size <= 0.7 * it.size && other.str.trim().length > 0
+      && other.x >= it.x + it.width - 0.4 * body && other.x <= it.x + it.width + 1.5 * body
+      && other.y >= it.y - 0.3 * body && other.y <= it.y + 0.75 * it.size;
+    if (big(it) && INITIAL.test(it.str.trim()) && items.some(beside)) initials.push({ ...it, str: it.str.trim() });
+    else rest.push(it);
+  }
+  return { rest, initials };
+};
+
+const withInitial = (lines: PdfLine[], initial: PdfItem, height: number): PdfLine[] => {
+  const beside = (l: PdfLine) => {
+    const y = height - l.top;
+    return l.x >= initial.x + initial.width - 0.4 * l.size && y >= initial.y - 0.3 * l.size && y <= initial.y + 0.75 * initial.size;
+  };
+  const at = lines.findIndex(beside);
+  if (at < 0) return lines;
+  // The lines beside it start at the text's margin, not at an indent. The
+  // last of them can stand below the letter, at the same place as the others.
+  let end = at + 1;
+  while (end < lines.length && (beside(lines[end]) || Math.abs(lines[end].x - lines[at].x) < 1)) end++;
+  const text = `${initial.str}${joinsInitial(initial.str, lines[at].text) ? '' : ' '}${lines[at].text}`;
+  return lines.map((l, i) => (i < at || i >= end ? l : { ...l, x: initial.x, ...(i === at ? { text } : {}) }));
+};
+
 // The page's pieces as lines, top to bottom. Pieces whose baselines are
 // close (a raised note marker included) are one line; within it they go
 // left to right, with a space where pdf.js left a gap and no space
 // character.
-const rowsToLines = (items: PdfItem[], height: number): PdfLine[] => {
+const rowsToLines = (all: PdfItem[], height: number): PdfLine[] => {
+  const { rest: items, initials } = takeInitials(all);
   const sorted = items.filter(i => i.str.length > 0).sort((a, b) => b.y - a.y || a.x - b.x);
   const rows: { y: number; size: number; items: PdfItem[] }[] = [];
   for (const it of sorted) {
@@ -97,7 +160,8 @@ const rowsToLines = (items: PdfItem[], height: number): PdfLine[] => {
       size,
     });
   }
-  return lines.sort((a, b) => a.top - b.top);
+  lines.sort((a, b) => a.top - b.top);
+  return initials.reduce((done, initial) => withInitial(done, initial, height), lines);
 };
 
 // Where a page in two columns divides: a band down its middle third that
@@ -336,24 +400,75 @@ export class PdfImportError extends Error {}
 
 const asText = (paragraphs: PdfParagraph[]) => paragraphs.map(p => p.text).join('\n\n');
 
-// Chapters from the PDF's own contents: each entry from its page to the
-// next entry's page. What comes before the first entry is the opening.
+const sameTitle = (a: string, b: string) => {
+  const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return key(a) !== '' && key(a) === key(b);
+};
+
+// A chapter longer than this many words is divided by the entries under it.
+const DIVIDE_WORDS = 8_000;
+
+// Chapters from the PDF's own contents: each entry from its place to the
+// next entry's. A long entry that has entries of its own (a part with its
+// chapters) is divided by them: a book of three parts came in as "chapters"
+// of a hundred sections, its real chapters nowhere to be seen. What comes
+// before the first entry is the opening.
 export const chaptersFromMarks = (paragraphs: PdfParagraph[], marks: PdfMark[]): ChapterInput[] => {
-  const starts = [...marks].sort((a, b) => a.page - b.page).filter((m, i, all) => i === 0 || m.page !== all[i - 1].page);
+  // Where an entry starts: at its title on its page, else at the page's top.
+  const all = marks.map(mark => {
+    const page = paragraphs.findIndex(p => p.page >= mark.page);
+    let at = page < 0 ? paragraphs.length : page;
+    for (let i = at; i < paragraphs.length && paragraphs[i].page === mark.page; i++) {
+      if (sameTitle(paragraphs[i].text, mark.title)) { at = i; break; }
+    }
+    return { title: cleanPdfText(mark.title), at, level: mark.level || 0 };
+  });
+  type Start = (typeof all)[number];
+  const words = (from: number, to: number) => paragraphs.slice(from, to).reduce((n, p) => n + p.text.split(/\s+/).length, 0);
+  const starts: Start[] = [];
+  const add = (start: Start) => {
+    // A part and its first chapter at one place: the chapter names it. Of
+    // two entries side by side there, the first.
+    const last = starts[starts.length - 1];
+    if (last && last.at === start.at) { if (start.level > last.level) starts[starts.length - 1] = start; return; }
+    starts.push(start);
+  };
+  const choose = (from: number, to: number, end: number) => {
+    const level = Math.min(...all.slice(from, to).map(m => m.level));
+    for (let i = from; i < to;) {
+      let next = i + 1;
+      while (next < to && all[next].level > level) next++;
+      const until = next < to ? all[next].at : end;
+      add(all[i]);
+      const under = all.slice(i + 1, next);
+      const first = Math.min(...under.map(m => m.level));
+      if (under.filter(m => m.level === first).length >= 2 && words(all[i].at, until) > DIVIDE_WORDS) choose(i + 1, next, until);
+      i = next;
+    }
+  };
+  if (all.length) choose(0, all.length, paragraphs.length);
+  starts.sort((a, b) => a.at - b.at);
+
   const chapters: ChapterInput[] = [];
-  const opening = paragraphs.filter(p => p.page < (starts[0]?.page ?? Infinity));
+  const opening = paragraphs.slice(0, starts[0]?.at ?? paragraphs.length);
   if (opening.length) chapters.push({ title: 'Opening', text: asText(opening) });
-  const same = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, '') === b.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  starts.forEach((mark, i) => {
-    const until = starts[i + 1]?.page ?? Infinity;
-    const title = cleanPdfText(mark.title) || `Chapter ${i + 1}`;
-    const own = paragraphs.filter(p => p.page >= mark.page && p.page < until);
+  starts.forEach((start, i) => {
+    const title = start.title || `Chapter ${i + 1}`;
+    const own = paragraphs.slice(start.at, starts[i + 1]?.at ?? paragraphs.length);
     // The chapter's title over its first page is its name, not its text.
-    if (own[0]?.heading && same(own[0].text, title)) own.shift();
+    if (own[0] && sameTitle(own[0].text, title)) own.shift();
     const text = asText(own);
     if (text.trim()) chapters.push({ title, text });
   });
   return chapters;
+};
+
+// The book's own contents page. Without bookmarks chapters are found by
+// their headings, and there every heading stands once more, in a list.
+const CONTENTS_LINE = /(?:[.·…]\s*){3,}(?:\d{1,4}|[ivxlc]{1,7})$|\s(?:\d{1,4}|[ivxlc]{1,7})$/i;
+const isContentsPage = (page: PdfPage): boolean => {
+  const entries = page.lines.filter(l => CONTENTS_LINE.test(l.text)).length;
+  return entries >= 4 && entries >= 0.6 * page.lines.length;
 };
 
 // The book to bring into the library, from pages `from` to `to` (1-based,
@@ -367,8 +482,10 @@ export const pdfToSource = (book: PdfBook, fallbackTitle: string, range?: { from
     throw new PdfImportError('این PDF متن ندارد؛ احتمالاً از روی کاغذ اسکن شده است. فعلاً فقط PDFهایی خوانده می‌شوند که متنشان را بتوان انتخاب و کپی کرد.');
   }
   const body = bodySize(pages);
-  const paragraphs = pdfParagraphs(withoutPageFurniture(pages, body), body).map(p => ({ ...p, page: p.page + from - 1 }));
   const marks = book.marks.filter(m => m.page >= from - 1 && m.page <= to - 1);
+  const clean = withoutPageFurniture(pages, body);
+  const read = marks.length >= 2 ? clean : clean.map(p => (isContentsPage(p) ? { ...p, lines: [] } : p));
+  const paragraphs = pdfParagraphs(read, body).map(p => ({ ...p, page: p.page + from - 1 }));
   const chapters = marks.length >= 2 ? chaptersFromMarks(paragraphs, marks) : splitTextIntoChapters(asText(paragraphs));
   const parts = splitLongChapters(chapters);
   return {
