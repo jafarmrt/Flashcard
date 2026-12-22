@@ -278,7 +278,7 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
         ...p,
         forms: Array.from(new Set([...p.forms, ...next.forms])),
         ranges: [...(p.ranges || []), ...(next.ranges || [])],
-        at: p.at ?? next.at,
+        at: next.at ?? p.at, // the one just tapped ("boats" after "boat")
       } : p));
     }
     return prev.map(p => (p.uid === uid ? next : p));
@@ -523,8 +523,12 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       const here = sentenceOf(section, i)?.text;
       setItems(prev => prev.map(p => {
         if (p.uid !== existing) return p;
-        if (p.alreadyInDeck && here && here !== p.sourceSentence) return { ...p, at: i, sourceSentence: here, here: undefined };
-        return p.at === undefined ? { ...p, at: i } : p;
+        // Its place is where it was tapped now. Kept at its first place, a
+        // word the text repeats was scrolled to, read aloud from and shown
+        // its notes there, and stayed under its own sheet here.
+        const at = p.ranges?.find(([from, to]) => i >= from && i <= to)?.[0] ?? i;
+        if (p.alreadyInDeck && here && here !== p.sourceSentence) return { ...p, at, sourceSentence: here, here: undefined };
+        return p.at === at ? p : { ...p, at };
       }));
       return;
     }

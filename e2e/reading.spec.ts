@@ -151,4 +151,17 @@ test('a tapped word is never left under its own sheet, wherever on the screen it
     await sheet.getByRole('button', { name: 'بستن' }).tap();
     await expect(sheet).toHaveCount(0);
   }
+  // The same words again, tapped at other places of the text: each stays in
+  // view where it was tapped, not where it was first looked up.
+  const words = await page.locator('[data-wi]').count();
+  for (const back of [2, 12, 25, 40, 55]) {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const word = page.locator(`[data-wi="${words - back}"]`);
+    await word.tap();
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(700); // until the page is at rest
+    await expectOnScreen(word);
+    await sheet.getByRole('button', { name: 'بستن' }).tap();
+    await expect(sheet).toHaveCount(0);
+  }
 });
