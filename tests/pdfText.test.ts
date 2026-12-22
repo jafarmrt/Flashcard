@@ -161,3 +161,57 @@ test('a scanned PDF is told apart', () => {
   assert.ok(looksScanned(scan.pages));
   assert.throws(() => pdfToSource(scan, 'scan'), (e: unknown) => e instanceof PdfImportError && /اسکن/.test((e as Error).message));
 });
+
+// A chapter's first letter, three lines tall, with its lines beside it.
+const opening = (letter: string, lines: string[], beside = 3) => [
+  { str: letter, x: 72, y: 472, width: 20, size: 44 },
+  { str: ' ', x: 92, y: 472, width: 6, size: 44 },
+  ...lines.map((str, i) => ({ str, x: i < beside ? 95 : 72, y: 500 - i * 14, width: i < beside ? 265 : 288, size: 11 })),
+];
+
+test('a chapter\'s big first letter goes to its word and leaves the lines beside it whole', () => {
+  const texts = ['t was late when the small boat came', 'back to the old harbor, and nobody was', 'waiting for it on the pier that', 'evening. The lamp burned low, and then', 'the keeper went to bed.'];
+  for (const beside of [2, 3, 4]) { // the last line beside it may stand below the letter
+    const lines = linesOfItems(opening('I', texts, beside), H);
+    assert.deepEqual(lines.map(l => l.text), [`I${texts[0]}`, ...texts.slice(1)]);
+    assert.deepEqual(pdfParagraphs([{ lines, width: W, height: H }], 11).map(p => p.text), [`I${texts.join(' ')}`]);
+  }
+});
+
+test('a big "A" or "I" is a word of its own only where the text says so', () => {
+  const first = (letter: string, text: string) => linesOfItems(opening(letter, [text, 'and more of it here', 'and here']), H)[0].text;
+  assert.equal(first('A', 'man stood by the window'), 'A man stood by the window');
+  assert.equal(first('A', 'fter the storm they left'), 'After the storm they left');
+  assert.equal(first('A', 'LICE was beginning to tire'), 'ALICE was beginning to tire');
+  assert.equal(first('I', 'had never seen it so empty'), 'I had never seen it so empty');
+  assert.equal(first('“I', '’ll go,” she said'), '“I’ll go,” she said');
+  assert.equal(first('“W', 'hen will they come?”'), '“When will they come?”');
+});
+
+test('a long part is divided by the chapters under it, a short one stays whole; two chapters on one page part at the title', () => {
+  const words = (name: string, n: number) => Array.from({ length: n / 10 }, (_, i) => line(`${name} ${i} one two three four five six seven end.`, 90 + (i % 30) * 14, { right: 200 }));
+  const long = (name: string) => words(name, 4500);
+  const pages = [
+    page([line('THE FIRST PART', 60, { size: 18 }), ...words('preamble', 100)]),
+    page([line('Creators', 60, { size: 14 }), ...long('alpha')]),
+    page([line('Copyists', 60, { size: 14 }), ...long('beta')]),
+    page([line('The Second Part', 60, { size: 18 }), ...words('gamma', 200)]),
+    page([...words('delta', 100), line('Epilogue', 500, { size: 14 }), line('It was over.', 530, { right: 160 })]),
+  ];
+  const marks = [
+    { title: 'The First Part', page: 0, level: 0 }, { title: 'Creators', page: 1, level: 1 }, { title: 'Copyists', page: 2, level: 1 },
+    { title: 'The Second Part', page: 3, level: 0 }, { title: 'One', page: 3, level: 1 }, { title: 'Two', page: 4, level: 1 },
+    { title: 'Epilogue', page: 4, level: 0 },
+  ];
+  const { chapters } = pdfToSource({ pages, marks }, 'x');
+  assert.deepEqual(chapters.map(c => c.title), ['The First Part', 'Creators', 'Copyists', 'The Second Part', 'Epilogue']);
+  assert.match(chapters[3].text, /delta 9 /);
+  assert.equal(chapters[4].text, 'It was over.');
+});
+
+test('without bookmarks the book\'s own contents page makes no chapters', () => {
+  const contents = page([line('Contents', 60), ...['One', 'Two', 'Three', 'Four'].map((n, i) => line(`Chapter ${n} . . . . . . ${i * 20 + 5}`, 90 + i * 14))]);
+  const chapter = (n: string) => page([line(`Chapter ${n}`, 60, { size: 16, right: 150 }), ...body([`Text of ${n} that goes on for a while in the book`, 'and ends here in the second line.'])]);
+  const { chapters } = pdfToSource({ pages: [contents, chapter('One'), chapter('Two'), chapter('Three'), chapter('Four')], marks: [] }, 'x');
+  assert.deepEqual(chapters.map(c => c.title), ['Chapter One', 'Chapter Two', 'Chapter Three', 'Chapter Four']);
+});

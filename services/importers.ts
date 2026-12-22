@@ -138,9 +138,10 @@ export const importSubtitles = (raw: string, title: string): ImportedSource => {
 };
 
 // Chapters worth reading by default: front matter, a table of contents or a
-// copyright page is offered but left unticked.
+// copyright page is offered but left unticked, and so are the notes and
+// lists at a book's end.
 export const suggestedChapter = (c: ChapterInput): boolean =>
-  wordCount(c.text) >= 40 && !/^(contents|table of contents|copyright|dedication|title page|cover|index|acknowledg)/i.test(c.title.trim());
+  wordCount(c.text) >= 40 && !/^(contents|table of contents|copyright|dedication|title page|cover|index|acknowledg|(?:end)?notes$|bibliography|works cited|about the author)/i.test(c.title.trim());
 
 // --- HTML (EPUB pages and articles) ---
 

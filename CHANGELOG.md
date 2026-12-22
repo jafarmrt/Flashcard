@@ -9,6 +9,11 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.36.3] - 2026-12-22 - PDF Chapters as in the Book
+- **A chapter's big first letter no longer mixes up its lines:** In many printed books the first letter of a chapter is two or three lines tall. The lines beside it were read as one, word by word mixed («Mmornings, save upon those…»). The letter now goes back to its word and every line stays whole.
+- **The real chapters of a book in parts:** A PDF whose contents list parts with chapters under them came in as a few huge "chapters" (a 350-page book as nine, one of them over a hundred sections). A long part is now divided by the chapters listed under it, and a chapter that begins in the middle of a page begins there.
+- **Contents pages and notes:** A PDF without bookmarks no longer gets every chapter twice (once from its own contents page), and a book's endnotes and bibliography are offered unticked.
+
 ## [7.36.2] - 2026-12-22 - Closer to Hand on the Phone
 - **Rating buttons always on the screen:** On a card with everything filled in, «دوباره / سخت / خوب / آسان» were two to three screens down, a long swipe for every card. They now stay at the bottom of the screen while the answer scrolls behind them, in a review and in a lesson.
 - **No long silence while driving with the AI voice:** On a weak signal, driving mode and the podcast could be silent for over a minute, waiting for a voice that did not come. After ten seconds the sentence is now read with the phone's own voice and the next ones follow without waiting; the AI voice takes over again as soon as it answers.
