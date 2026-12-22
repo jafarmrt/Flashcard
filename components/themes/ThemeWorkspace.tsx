@@ -1,3 +1,4 @@
+import { searchMatcher } from '../../services/persianText';
 import { posLabel } from '../../services/cardFields';
 import React, { useMemo, useState } from 'react';
 import type { Deck, Flashcard, PracticeAnswer, SavedThemeExercise, Settings } from '../../types';
@@ -169,10 +170,8 @@ export const ThemeWorkspace: React.FC<ThemeWorkspaceProps> = ({
   };
 
   if (mode === 'members') {
-    const q = memberSearch.trim().toLowerCase();
-    const filtered = q
-      ? liveVocab.filter(c => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q))
-      : liveVocab;
+    const matches = searchMatcher(memberSearch);
+    const filtered = liveVocab.filter(c => matches(c.front, c.back));
 
     const toggleMember = (id: string) => {
       setDraftMembers(prev => {

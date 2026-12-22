@@ -10,6 +10,8 @@ import { cardHasTheme, normalizeThemes, themeSummaries } from '../services/wordT
 import { ImproveCardsPanel, type ImprovementPick } from './ImproveCardsPanel';
 import { StandardizePanel } from './StandardizePanel';
 import { standardPlan } from '../services/cardFields';
+import { searchMatcher } from '../services/persianText';
+import { STYLE_FIELDS, STYLE_LABEL } from '../services/cardStyle';
 import type { PartOfSpeech } from '../types';
 import { ConfirmDeleteCards } from './common/ConfirmDeleteCards';
 
@@ -81,6 +83,7 @@ const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes
   const [sortKey, setSortKey] = useState<string>('front-asc');
   const [selectedDeckId, setSelectedDeckId] = useState<string>('all');
   const [selectedTheme, setSelectedTheme] = useState<string>('all');
+  const [style, setStyle] = useState('all'); // "formality:formal"
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [completingCardId, setCompletingCardId] = useState<string | null>(null);
@@ -111,18 +114,22 @@ const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes
     if (show === 'leech') result = result.filter(isLeech);
     else if (show === 'no-extras') result = result.filter(lacksExtras);
 
+    if (style !== 'all') result = result.filter(card => STYLE_FIELDS.some(f => `${f}:${card[f]}` === style));
+
     // 3. Search Filter
     if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        result = result.filter(card =>
-            card.front.toLowerCase().includes(query) ||
-            card.back.toLowerCase().includes(query) ||
-            (card.themes || []).some(t => t.toLowerCase().includes(query))
-        );
+        const matches = searchMatcher(searchQuery);
+        result = result.filter(card => matches(card.front, card.back, ...(card.themes || [])));
     }
 
     return result;
-  }, [cards, selectedDeckId, selectedTheme, searchQuery, show]);
+  }, [cards, selectedDeckId, selectedTheme, searchQuery, show, style]);
+
+  // Only the styles some card has.
+  const styleOptions = useMemo(() => STYLE_FIELDS.flatMap(f => Object.entries(STYLE_LABEL[f])
+    .filter(([value]) => value !== 'both')
+    .map(([value, name]) => ({ id: `${f}:${value}`, name, count: cards.filter(c => c[f] === value).length }))
+    .filter(o => o.count > 0)), [cards]);
 
   const leechCount = useMemo(() => cards.filter(isLeech).length, [cards]);
   const missingExtras = useMemo(() => cards.filter(lacksExtras), [cards]);
@@ -190,7 +197,7 @@ const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes
   // inside useMemo, that is during a render, which React does not allow.)
   useEffect(() => {
       setCurrentPage(1);
-  }, [selectedDeckId, selectedTheme, searchQuery, sortKey, show]);
+  }, [selectedDeckId, selectedTheme, searchQuery, sortKey, show, style]);
 
 
   const playAudio = async (audioUrl: string, e: React.MouseEvent) => {
@@ -315,7 +322,7 @@ const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes
         )}
 
         <div className="flex flex-wrap gap-2">
-            <div className="relative flex-[999_1_14rem]">
+            <div className="relative flex-[1_1_100%] sm:flex-[999_1_14rem]">
                 <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
                     <SearchIcon />
                 </div>
@@ -330,22 +337,29 @@ const FlashcardList: React.FC<FlashcardListProps> = ({ cards, decks, savedThemes
                 />
             </div>
 
-            <select id="show-filter" aria-label="نمایش" value={show} onChange={e => setShow(e.target.value as typeof show)} className={`${control} px-3 flex-1 sm:flex-none sm:w-auto`}>
+            <select id="show-filter" aria-label="نمایش" value={show} onChange={e => setShow(e.target.value as typeof show)} className={`${control} px-3 min-w-0 flex-[1_1_40%] sm:flex-none sm:w-auto`}>
                 <option value="all">همهٔ کارت‌ها</option>
                 <option value="leech">واژه‌های دیرگیر ({fa(leechCount)})</option>
                 <option value="no-extras">بدون هم‌معنی و خانواده ({fa(missingExtras.length)})</option>
             </select>
-            <select id="deck-filter" aria-label="دسته" value={selectedDeckId} onChange={e => setSelectedDeckId(e.target.value)} className={`${control} px-3 flex-1 sm:flex-none sm:w-auto`}>
+            <select id="deck-filter" aria-label="دسته" value={selectedDeckId} onChange={e => setSelectedDeckId(e.target.value)} className={`${control} px-3 min-w-0 flex-[1_1_40%] sm:flex-none sm:w-auto`}>
                 <option value="all">همهٔ دسته‌ها</option>
                 {decks.map(deck => <option key={deck.id} value={deck.id}>{displayDeckName(deck.name)}</option>)}
             </select>
             {bundleOptions.length > 0 && (
-                <select id="theme-filter" aria-label="بستهٔ موضوعی" value={selectedTheme} onChange={e => setSelectedTheme(e.target.value)} className={`${control} px-3 flex-1 sm:flex-none sm:w-auto`}>
+                <select id="theme-filter" aria-label="بستهٔ موضوعی" value={selectedTheme} onChange={e => setSelectedTheme(e.target.value)} className={`${control} px-3 min-w-0 flex-[1_1_40%] sm:flex-none sm:w-auto`}>
                     <option value="all">همهٔ بسته‌های موضوعی</option>
                     {bundleOptions.map(b => <option key={b.name} value={b.name}>{b.name} ({fa(b.cardCount)})</option>)}
                 </select>
             )}
-            <select id="sort-order" aria-label="ترتیب" value={sortKey} onChange={e => setSortKey(e.target.value)} className={`${control} px-3 flex-1 sm:flex-none sm:w-auto`}>
+            {(styleOptions.length > 0 || style !== 'all') && (
+                <select id="style-filter" aria-label="سبک" value={style} onChange={e => setStyle(e.target.value)} className={`${control} px-3 min-w-0 flex-[1_1_40%] sm:flex-none sm:w-auto`}>
+                    <option value="all">همهٔ سبک‌ها</option>
+                    {styleOptions.map(o => <option key={o.id} value={o.id}>{o.name} ({fa(o.count)})</option>)}
+                    {style !== 'all' && !styleOptions.some(o => o.id === style) && <option value={style}>{STYLE_LABEL[style.split(':')[0] as (typeof STYLE_FIELDS)[number]][style.split(':')[1]]} ({fa(0)})</option>}
+                </select>
+            )}
+            <select id="sort-order" aria-label="ترتیب" value={sortKey} onChange={e => setSortKey(e.target.value)} className={`${control} px-3 min-w-0 flex-[1_1_40%] sm:flex-none sm:w-auto`}>
                 <option value="front-asc">انگلیسی (A تا Z)</option>
                 <option value="front-desc">انگلیسی (Z تا A)</option>
                 <option value="back-asc">فارسی (الف تا ی)</option>

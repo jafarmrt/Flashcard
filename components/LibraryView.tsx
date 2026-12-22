@@ -1,3 +1,4 @@
+import { searchMatcher } from '../services/persianText';
 import React, { useMemo, useState } from 'react';
 import { KIND_LABEL } from '../services/cardKinds';
 import type { Chapter, ChapterText, Deck, ExtractedWordCard, Flashcard, KnownWord, Occurrence, Settings, Source, SourceKind, TextNote } from '../types';
@@ -115,14 +116,14 @@ const SourceWords: React.FC<{ source: Source; chapters: Chapter[]; occurrences: 
   const [query, setQuery] = useState('');
   const byId = useMemo(() => new Map(cards.filter(c => !c.isDeleted).map(c => [c.id, c])), [cards]);
   const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const matches = searchMatcher(query);
     const mine = occurrences.filter(o => o.sourceId === source.id && !o.isDeleted && byId.has(o.cardId));
     return chapters.map(chapter => ({
       chapter,
       rows: mine
         .filter(o => o.chapterId === chapter.id)
         .map(o => ({ o, card: byId.get(o.cardId)! }))
-        .filter(({ card, o }) => !q || card.front.toLowerCase().includes(q) || card.back.includes(q) || (o.sentence || '').toLowerCase().includes(q))
+        .filter(({ card, o }) => matches(card.front, card.back, o.sentence))
         .sort((a, b) => a.o.chunk - b.o.chunk || a.o.createdAt.localeCompare(b.o.createdAt)),
     })).filter(g => g.rows.length > 0);
   }, [occurrences, source.id, chapters, byId, query]);

@@ -51,6 +51,11 @@ export type CardKind = 'word' | 'phrase' | 'multiword' | 'collocation' | 'idiom'
 export type PartOfSpeech = 'noun' | 'verb' | 'adjective' | 'adverb' | 'pronoun' | 'preposition' | 'conjunction' | 'determiner' | 'interjection';
 export type Countability = 'countable' | 'uncountable' | 'both';
 
+// A term's style (services/cardStyle).
+export type Formality = 'formal' | 'neutral' | 'informal' | 'slang';
+export type Variety = 'british' | 'american' | 'both';
+export type Frequency = 'high' | 'medium' | 'low';
+
 // Another common expression the term appears in, e.g. "make a decision".
 export interface Collocation {
   phrase: string;
@@ -76,7 +81,10 @@ export interface CardExtras {
   usage?: string[]; // English patterns it is used in: "depend on sth", "avoid doing sth"
   countability?: Countability; // nouns only
   commonMistake?: string; // Persian: a mistake Persian speakers often make with the term
-  register?: string; // Persian: formal or informal, British or American, how common
+  formality?: Formality;
+  variety?: Variety; // where it is said
+  frequency?: Frequency; // how common it is
+  register?: string; // Persian: what the three above do not say of its style («بیشتر نوشتاری»)
   wordFamily?: WordFamilyMember[];
   wordRoot?: string; // Persian: its root, prefix and suffix
   reference?: string; // Persian: the historical, literary or cultural reference the term or its sentence makes

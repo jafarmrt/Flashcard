@@ -198,6 +198,19 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.38.0 (v2 and v3 of the card field plan, both asked for by the user):
+  `standardCard` also covers `pronunciation` (services/ipa
+  `standardPronunciation`; `respellingToIpa` writes Merriam-Webster's own
+  respelling in IPA, used by server/dictionaries too), `back`
+  (services/persianText `tidyMeaning`) and the style (services/cardStyle:
+  `formality`, `variety`, `frequency`, read out of the old free `register`
+  by `splitStyle`; `register` keeps only what they do not say; show them
+  with `styleText`). Code that fills one field without `standardCard`
+  (auto-fix, meaning check) calls that field's function itself. Every
+  search over cards goes through `searchMatcher` (half-space, ي/ك). The
+  report (`standardPlan`) lists each change. A respelling made only of
+  plain letters ("ˈhat") cannot be told from IPA and stays.
+
 - 7.37.0 (the user asked that free-form card fields be standardized, and
   chose to add new fields with it): services/cardFields: a part of speech is
   one of nine English names (`parsePartOfSpeech`; the screen shows
@@ -212,8 +225,7 @@ Do not bring these back without the user asking.
   read and write the two only through services/examples. Irregular forms
   are not stored: services/irregularForms has a table. A card "decide sth"
   is found as "decide" (`addBareTerms`). CSV writes `\;` for a semicolon
-  inside an item. Not done: the pronunciation and Persian meaning fields
-  (v2; list search also misses ي/ك and ZWNJ), register (v3).
+  inside an item.
 
 - 7.36.4 (phase 4): services/syncPace `autoSyncWait` (20 s between automatic
   syncs, 5 min on the `SITTINGS` screens; the auto-sync effect depends on

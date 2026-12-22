@@ -10,7 +10,7 @@ const HEADERS = [
   'kind', 'sourceSentence', 'collocations', 'grammarPattern', 'practicePrompt',
   'level', 'grammarId',
   'synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference', 'themes',
-  'usage', 'countability', 'exampleMeanings',
+  'usage', 'countability', 'exampleMeanings', 'formality', 'variety', 'frequency',
 ] as const;
 
 // A ";" inside an item is written "\;", so a definition holding one comes
@@ -54,6 +54,9 @@ export const convertToCSV = (cards: Flashcard[], decks: Deck[]): string => {
       themes: card.themes?.length ? card.themes : undefined,
       usage: card.usage?.length ? card.usage : undefined,
       countability: card.countability,
+      formality: card.formality,
+      variety: card.variety,
+      frequency: card.frequency,
       exampleMeanings: card.exampleMeanings?.some(Boolean) ? card.exampleMeanings.map(m => m || NO_MEANING) : undefined,
     };
     return HEADERS.map(header => escapeCSV(rowData[header])).join(',');

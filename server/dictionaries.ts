@@ -3,6 +3,7 @@
 // the chain that asks them in the user's order (services/dictionaryCatalog).
 // `fetchImpl` is injectable so the parsing can be tested without the network.
 
+import { respellingToIpa, standardPronunciation } from '../services/ipa.js';
 import { DEFAULT_DICTIONARY_ORDER, DictionaryId, DictionaryRequest, dictionaryInfo } from '../services/dictionaryCatalog.js';
 import { lemmaCandidates } from '../services/lemma.js';
 
@@ -232,8 +233,9 @@ export function parseMerriamWebster(data: any[], term: string, name: string): Di
   const want = norm(term);
   const pron = (entry: any) => {
     const p = entry?.hwi?.prs?.[0];
-    const text = p?.ipa || p?.mw || '';
-    return { pronunciation: text ? `/${text}/` : '', audioUrl: mwAudioUrl(p?.sound?.audio) };
+    // Without IPA, its own respelling is written in IPA.
+    const text = p?.ipa || respellingToIpa(p?.mw || '');
+    return { pronunciation: standardPronunciation(text && `/${text}/`), audioUrl: mwAudioUrl(p?.sound?.audio) };
   };
 
   const whole = entries.find(e => mwHeadword(e) === want)

@@ -15,6 +15,9 @@ import { dictionaryList } from './dictSettings';
 import { DictionaryId, dictionaryInfo, DICTIONARY_IDS } from './dictionaryCatalog';
 import { freeEnrich } from './freeExtractionService';
 import { COUNTABILITY_LABEL, parseCountability, posLabel, POS_CHOICES, standardPartOfSpeech } from './cardFields';
+import { parseStyle, STYLE_FIELDS, STYLE_LABEL, type StyleField } from './cardStyle';
+import { standardPronunciation } from './ipa';
+import { tidyMeaning } from './persianText';
 import { exampleFields, examplesOf, examplesText, parseExamples } from './examples';
 import { CEFR, levelOfFrequency } from './wordLevel';
 
@@ -22,7 +25,7 @@ import { CEFR, levelOfFrequency } from './wordLevel';
 export type RefreshField =
   | 'back' | 'notes' | 'pronunciation' | 'partOfSpeech' | 'definition' | 'exampleSentenceTarget' | 'exampleMeanings'
   | 'collocations' | 'audioSrc' | 'level' | 'grammarPattern' | 'practicePrompt'
-  | 'usage' | 'countability' | 'synonyms' | 'commonMistake' | 'register' | 'wordFamily' | 'wordRoot' | 'reference';
+  | 'usage' | 'countability' | 'synonyms' | 'commonMistake' | StyleField | 'register' | 'wordFamily' | 'wordRoot' | 'reference';
 
 export const FIELD_NAMES: Record<RefreshField, string> = {
   back: 'معنی فارسی',
@@ -40,12 +43,12 @@ export const FIELD_NAMES: Record<RefreshField, string> = {
   ...EXTRA_NAMES,
 };
 
-const FIELD_ORDER: RefreshField[] = ['back', 'notes', 'grammarPattern', 'practicePrompt', 'pronunciation', 'partOfSpeech', 'level', 'usage', 'countability', 'definition', 'exampleSentenceTarget', 'exampleMeanings', 'collocations', 'commonMistake', 'register', 'synonyms', 'wordFamily', 'wordRoot', 'reference', 'audioSrc'];
+const FIELD_ORDER: RefreshField[] = ['back', 'notes', 'grammarPattern', 'practicePrompt', 'pronunciation', 'partOfSpeech', 'level', 'usage', 'countability', 'definition', 'exampleSentenceTarget', 'exampleMeanings', 'collocations', 'commonMistake', 'formality', 'variety', 'frequency', 'register', 'synonyms', 'wordFamily', 'wordRoot', 'reference', 'audioSrc'];
 
 export type CardContent = Pick<Flashcard, 'front' | 'back'> & Partial<Pick<Flashcard,
   'notes' | 'themes' | 'pronunciation' | 'partOfSpeech' | 'definition' | 'exampleSentenceTarget' | 'exampleMeanings' | 'collocations' | 'audioSrc'
   | 'level' | 'grammarPattern' | 'practicePrompt' | 'kind' | 'sourceSentence' | 'origin'
-  | 'usage' | 'countability' | 'synonyms' | 'commonMistake' | 'register' | 'wordFamily' | 'wordRoot' | 'reference'>>;
+  | 'usage' | 'countability' | 'synonyms' | 'commonMistake' | StyleField | 'register' | 'wordFamily' | 'wordRoot' | 'reference'>>;
 
 export type CardProposal = Partial<Pick<Flashcard, RefreshField>> & { origin: CardOrigin };
 
@@ -115,7 +118,7 @@ export const parseCardRefresh = (parsed: any, card: Partial<Pick<CardContent, 'k
     const empty = value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
     if (!empty) out[key] = value;
   };
-  set('back', text(p.translation));
+  set('back', tidyMeaning(text(p.translation)));
   set('notes', text(p.notes));
   set('definition', texts(p.definitions, 3));
   const examples = parseExamples(p.examples);
@@ -132,7 +135,7 @@ export const parseCardRefresh = (parsed: any, card: Partial<Pick<CardContent, 'k
     set('grammarPattern', text(p.pattern));
     set('practicePrompt', text(p.practice));
   } else {
-    set('pronunciation', text(p.pronunciation));
+    set('pronunciation', standardPronunciation(p.pronunciation));
     set('partOfSpeech', standardPartOfSpeech(p.partOfSpeech));
     const level = text(p.level).toUpperCase();
     if ((CEFR as string[]).includes(level)) out.level = level as CefrLevel;
@@ -166,8 +169,8 @@ export const refreshWithDictionary = async (card: CardContent, which: 'all' | Di
     if (!e || (!e.found && !e.translation)) throw new Error('not found');
     const level = levelOfFrequency(e.frequency);
     return {
-      ...(e.translation ? { back: e.translation } : {}),
-      ...(e.pronunciation ? { pronunciation: e.pronunciation } : {}),
+      ...(e.translation ? { back: tidyMeaning(e.translation) } : {}),
+      ...(e.pronunciation ? { pronunciation: standardPronunciation(e.pronunciation) } : {}),
       ...(standardPartOfSpeech(e.partOfSpeech) ? { partOfSpeech: standardPartOfSpeech(e.partOfSpeech) } : {}),
       ...(e.definitions.length ? { definition: e.definitions.slice(0, 3) } : {}),
       ...(e.examples.length ? { exampleSentenceTarget: e.examples.slice(0, 3) } : {}),
@@ -179,7 +182,7 @@ export const refreshWithDictionary = async (card: CardContent, which: 'all' | Di
   }
   const d = await lookupDictionary(card.front, { source: which });
   return {
-    ...(d.pronunciation && d.pronunciation !== '//' ? { pronunciation: d.pronunciation } : {}),
+    ...(standardPronunciation(d.pronunciation) ? { pronunciation: standardPronunciation(d.pronunciation) } : {}),
     ...(standardPartOfSpeech(d.partOfSpeech) ? { partOfSpeech: standardPartOfSpeech(d.partOfSpeech) } : {}),
     ...(d.definitions.length ? { definition: d.definitions.slice(0, 3) } : {}),
     ...(d.exampleSentences.length ? { exampleSentenceTarget: d.exampleSentences.slice(0, 3) } : {}),
@@ -214,6 +217,11 @@ export const shownValue = (field: RefreshField, value: unknown): string => {
   if (value === undefined || value === null) return '';
   if (field === 'partOfSpeech') return posLabel(value);
   if (field === 'countability') { const c = parseCountability(value); return c ? COUNTABILITY_LABEL[c] : ''; }
+  // An old card's own way of writing the same thing is no change.
+  if (field === 'pronunciation') return standardPronunciation(value);
+  if (field === 'back') return tidyMeaning(String(value));
+  const style = STYLE_FIELDS.find(f => f === field);
+  if (style) return STYLE_LABEL[style][parseStyle(style, value) || ''] || '';
   if (field === 'synonyms') return synonymsText(value as Synonym[]);
   if (field === 'wordFamily') return familyText(value as WordFamilyMember[]);
   if (field === 'collocations') return (value as Collocation[]).map(c => (c.meaning ? `${c.phrase} = ${c.meaning}` : c.phrase)).join('\n');

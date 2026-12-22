@@ -4,6 +4,7 @@
 // follows it; then listen at the wheel (DrivePlayer) or anywhere else with the
 // script and a time bar (ListenPlayer).
 
+import { searchMatcher } from '../../services/persianText';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Deck, Flashcard, Occurrence, PodcastEpisode, PracticeAnswer, Settings, Source } from '../../types';
 import type { CardPlace } from '../../services/library';
@@ -224,14 +225,14 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
   };
 
   const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
+    if (!searchQuery.trim()) return [];
+    const matches = searchMatcher(searchQuery);
     const currentSet = new Set(selectedWordIds);
     return liveCards
       .filter(
         c =>
           !currentSet.has(c.id) &&
-          (c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)),
+          matches(c.front, c.back),
       )
       .slice(0, 6);
   }, [searchQuery, liveCards, selectedWordIds]);

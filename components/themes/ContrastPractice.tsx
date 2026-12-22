@@ -1,3 +1,4 @@
+import { styleText } from '../../services/cardStyle';
 import { posLabel } from '../../services/cardFields';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Flashcard, PracticeAnswer, SavedThemeExercise } from '../../types';
@@ -334,7 +335,7 @@ export const ContrastPractice: React.FC<ContrastPracticeProps> = ({
             <div className="flex items-baseline justify-between gap-2">
               <bdi dir="ltr" className="font-en text-lg font-extrabold text-ink dark:text-white">{c.front}</bdi>
               <span className="text-xs text-ink-muted dark:text-slate-400">
-                {[posLabel(c.partOfSpeech), c.register].filter(Boolean).join(' · ')}
+                {[posLabel(c.partOfSpeech), styleText(c)].filter(Boolean).join(' · ')}
               </span>
             </div>
             <p className="text-sm text-ink dark:text-slate-200">{c.back}</p>

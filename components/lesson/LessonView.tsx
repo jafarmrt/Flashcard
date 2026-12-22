@@ -7,6 +7,7 @@
 // Every lesson is saved under its calendar day (`studyLessons`) so the learner
 // can resume, inspect, re-review, or re-test any day's lesson.
 
+import { searchMatcher } from '../../services/persianText';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Flashcard,
@@ -975,14 +976,14 @@ export const LessonView: React.FC<LessonViewProps> = ({
   };
 
   const searchMatches = useMemo(() => {
-    const q = wordSearch.trim().toLowerCase();
-    if (!q) return [];
+    if (!wordSearch.trim()) return [];
+    const matches = searchMatcher(wordSearch);
     const currentSet = new Set(selectedWordIds);
     return liveVocabCards
       .filter(
         c =>
           !currentSet.has(c.id) &&
-          (c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)),
+          matches(c.front, c.back),
       )
       .slice(0, 6);
   }, [wordSearch, liveVocabCards, selectedWordIds]);

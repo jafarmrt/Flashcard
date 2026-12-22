@@ -1,3 +1,4 @@
+import { searchMatcher } from '../../services/persianText';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Deck, Flashcard, PracticeAnswer, SavedThemeExercise, Settings } from '../../types';
 import type { CardPlace } from '../../services/library';
@@ -96,10 +97,8 @@ export const ThemesShelf: React.FC<ThemesShelfProps> = ({
   }, [summaries, activeTheme]);
 
   const filteredCreateCards = useMemo(() => {
-    const q = cardQuery.trim().toLowerCase();
-    const list = q
-      ? liveVocab.filter(c => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q))
-      : liveVocab;
+    const matches = searchMatcher(cardQuery);
+    const list = liveVocab.filter(c => matches(c.front, c.back));
     return list.slice(0, 40);
   }, [liveVocab, cardQuery]);
 

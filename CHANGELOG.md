@@ -9,6 +9,14 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.38.0] - 2026-12-22 - One Form for Pronunciation, Meaning and Style
+- **Pronunciation in one form:** Every card's pronunciation is IPA between slashes. Merriam-Webster often gives only its own respelling ("ri-ˈlək-tənt"), which was saved as if it were IPA; it is now written in IPA (/rɪˈlʌk.tənt/).
+- **Persian meanings written one way:** Persian ی and ک instead of the Arabic letters, the half-space where it belongs, «،» between meanings, and no full stop at the end. The words themselves do not change.
+- **Search that finds the card:** «می‌رود» is found however you type it, with a half-space, a space or nothing between, and with Arabic letters. The words list, the book's words, podcast, lesson and thematic bundles all search this way.
+- **Style as three choices:** How formal a word is, British or American, and how common it is were one free text. They are now three choices on the card, with room for a short explanation, and the words list can be filtered by them.
+- **Filters you can read on the phone:** The words list's filters were squeezed to bare arrows beside the search box. They now stand two in a row under it.
+- **Old cards, after the report:** As before, the words list shows what would change and changes nothing until you press the button. The style choices are read from the text your cards already have; «بهبود» fills the rest.
+
 ## [7.37.0] - 2026-12-22 - Tidier Cards, with How a Word Is Used
 - **One spelling for a card's fields:** A noun could be "noun", "n." or "N." on different cards, and the app took them for different things: the quiz's wrong choices were no longer of the same kind as the word, and verbs landed among the names in thematic bundles. The part of speech is now one of nine, picked from a list and shown in Persian, whatever source filled the card.
 - **«عبارت» as a kind of its own:** Every term of several words that was no idiom was called a phrasal verb. That name is now for verbs only; "civil war" and "in advance" are «عبارت». Words added in bulk get their kind too.

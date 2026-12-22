@@ -35,6 +35,26 @@ const Changes: React.FC<{ title: string; list: StandardChange[]; from: (v: strin
   )
 );
 
+// One line per card: how the field is written now, and how it will be.
+const Rewrites: React.FC<{ title: string; list: { term: string; from: string; to: string }[]; dir: 'ltr' | 'rtl' }> = ({ title, list, dir }) => (
+  list.length === 0 ? null : (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-sm font-bold text-ink dark:text-white">{title} <span className="font-normal text-ink-muted dark:text-slate-400">({fa(list.length)} کارت)</span></h3>
+      <ul className="flex flex-col divide-y divide-slate-100 dark:divide-slate-700">
+        {list.slice(0, FRONTS_SHOWN).map((c, i) => (
+          <li key={i} className="py-2 text-sm text-ink dark:text-slate-200">
+            <bdi dir="ltr" className="block font-en text-xs text-ink-muted dark:text-slate-400 text-right">{c.term}</bdi>
+            <span dir={dir} className={`block break-words ${dir === 'ltr' ? 'font-en text-left' : ''}`}>
+              <bdi className="text-ink-muted dark:text-slate-400">{c.from}</bdi> {dir === 'ltr' ? '→' : '←'} <bdi className="font-bold">{c.to || 'خالی'}</bdi>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {list.length > FRONTS_SHOWN && <p className="text-xs text-ink-muted dark:text-slate-400">و {fa(list.length - FRONTS_SHOWN)} کارت دیگر</p>}
+    </section>
+  )
+);
+
 // What would change on the old cards, before anything does.
 export const StandardizePanel: React.FC<StandardizePanelProps> = ({ plan, onApply, onClose }) => {
   const [picks, setPicks] = useState<Map<string, PartOfSpeech>>(new Map());
@@ -62,7 +82,7 @@ export const StandardizePanel: React.FC<StandardizePanelProps> = ({ plan, onAppl
         </header>
         <p className="text-sm leading-7 text-ink dark:text-slate-200">
           {plan.cards > 0 ? <><b>{fa(plan.cards)} کارت</b> عوض می‌شود. </> : null}
-          معنی، یادداشت و زمان مرور دست نمی‌خورد. اول حساب همگام می‌شود و یک فایل پشتیبان ذخیره می‌شود.
+          فقط شکل نوشتن عوض می‌شود؛ خود معنی، یادداشت و زمان مرور دست نمی‌خورد. اول حساب همگام می‌شود و یک فایل پشتیبان ذخیره می‌شود.
         </p>
 
         <Changes title="نقش دستوری" list={plan.partOfSpeech} from={v => v || 'خالی'} to={v => (v ? posLabel(v) : 'خالی')} />
@@ -76,6 +96,10 @@ export const StandardizePanel: React.FC<StandardizePanelProps> = ({ plan, onAppl
             {plan.front.length > FRONTS_SHOWN && <p className="text-xs text-ink-muted dark:text-slate-400">و {fa(plan.front.length - FRONTS_SHOWN)} واژهٔ دیگر</p>}
           </section>
         )}
+        <Rewrites title="تلفظ" list={plan.pronunciation} dir="ltr" />
+        <Rewrites title="معنی فارسی" list={plan.meaning} dir="rtl" />
+        {plan.letters > 0 && <p className="text-sm text-ink dark:text-slate-200">در معنی {fa(plan.letters)} کارت{plan.meaning.length > 0 ? ' دیگر' : ''} فقط حروف عربی (ي و ك)، فاصله یا نیم‌فاصله درست می‌شود.</p>}
+        <Rewrites title="سبک و کاربرد" list={plan.style} dir="rtl" />
         {plan.family > 0 && <p className="text-sm text-ink dark:text-slate-200">نقش دستوری در خانوادهٔ واژهٔ {fa(plan.family)} کارت هم یکدست می‌شود.</p>}
 
         {plan.unclear.length > 0 && (

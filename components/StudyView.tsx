@@ -1,3 +1,4 @@
+import { styleText } from '../services/cardStyle';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { COUNTABILITY_LABEL, posLabel } from '../services/cardFields';
 import { examplesOf, type Example } from '../services/examples';
@@ -194,7 +195,7 @@ const CardAnswer: React.FC<{ card: Flashcard; places?: CardPlace[] }> = ({ card,
       <div className="h-px bg-slate-200 dark:bg-slate-700" />
       <p dir="rtl" className="text-2xl md:text-3xl font-extrabold text-center text-ink dark:text-white break-words">{card.back}</p>
       <Forms card={card} />
-      {card.register && <p dir="rtl" className="-mt-2 text-sm text-center text-ink-muted dark:text-slate-400">{card.register}</p>}
+      {styleText(card) && <p dir="rtl" className="-mt-2 text-sm text-center text-ink-muted dark:text-slate-400">{styleText(card)}</p>}
       {card.commonMistake && (
         <div dir="rtl" role="note" className="flex items-start gap-2 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-950 dark:text-amber-100 p-4 text-sm leading-7">
           <span aria-hidden="true" className="shrink-0 font-extrabold">!</span>
