@@ -13,9 +13,10 @@ import { parseJsonFromAiResponse } from './geminiService';
 import { aiGenerate } from './aiClient';
 import { aiOrigin } from './aiSettings';
 import { parseCountability, POS_CHOICES, standardPartOfSpeech } from './cardFields';
+import { hasStyle, parseStyle, splitStyle, STYLE_FIELDS } from './cardStyle';
 import { exampleFields, examplesOf } from './examples';
 
-export const EXTRA_FIELDS = ['usage', 'countability', 'synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference'] as const;
+export const EXTRA_FIELDS = ['usage', 'countability', 'synonyms', 'commonMistake', 'formality', 'variety', 'frequency', 'register', 'wordFamily', 'wordRoot', 'reference'] as const;
 export type ExtraField = (typeof EXTRA_FIELDS)[number];
 
 export const EXTRA_NAMES: Record<ExtraField, string> = {
@@ -23,7 +24,10 @@ export const EXTRA_NAMES: Record<ExtraField, string> = {
   countability: 'شمارش‌پذیری',
   synonyms: 'هم‌معنی‌ها و فرقشان',
   commonMistake: 'اشتباه رایج',
-  register: 'سبک و کاربرد',
+  formality: 'رسمی یا محاوره‌ای',
+  variety: 'بریتانیایی یا آمریکایی',
+  frequency: 'میزان رواج',
+  register: 'توضیح سبک',
   wordFamily: 'خانوادهٔ واژه',
   wordRoot: 'ریشه',
   reference: 'ارجاع',
@@ -35,7 +39,10 @@ export const extrasPromptLines = (bullet = '-'): string => [
   `${bullet} "countability": for a noun only, "countable", "uncountable" or "both", in this sense. "" for anything else.`,
   `${bullet} "synonyms": up to 3 English words or phrases close in meaning, each {"word": English, "note": one short Persian sentence on how it differs from the term (more formal, stronger, only for people…)}. [] when nothing is close.`,
   `${bullet} "commonMistake": one short Persian sentence about a mistake Persian speakers really often make with this term (a wrong preposition, a false friend, mixing it up with a similar word, a literal translation from Persian), showing the wrong and the right English. "" when there is no well-known one; never invent one.`,
-  `${bullet} "register": a few Persian words on its style: رسمی / خنثی / محاوره‌ای / عامیانه, British or American when that matters, and how common it is (پرکاربرد / رایج / کم‌کاربرد), e.g. "رسمی · بیشتر نوشتاری · کم‌کاربرد".`,
+  `${bullet} "formality": "formal", "neutral", "informal" or "slang".`,
+  `${bullet} "variety": "british" or "american" when it is said mainly there, otherwise "both".`,
+  `${bullet} "frequency": how common it is in today's English: "high", "medium" or "low".`,
+  `${bullet} "register": a few Persian words on its style only when the three above leave out something that matters ("بیشتر نوشتاری", "کمی قدیمی", "حقوقی"), otherwise "".`,
   `${bullet} "wordFamily": up to 4 other common words of the same family, each {"word": English, "partOfSpeech": one of ${POS_CHOICES}, "meaning": Persian}. [] when it has none (most idioms).`,
   `${bullet} "wordRoot": one short Persian sentence on its root, prefix or suffix when that helps to remember it ("in- یعنی نه، decisive یعنی قاطع"), otherwise "".`,
   `${bullet} "reference": when the term, or the sentence it was met in, alludes to something historical, literary, biblical, mythological or cultural (a person, an event, a book, a myth, a famous line: "Achilles' heel", "a Pyrrhic victory", "Big Brother", "to be or not to be"), two or three short Persian sentences on what it refers to and what it means here. Otherwise "". Never invent one.`,
@@ -52,7 +59,10 @@ export const EXTRAS_SCHEMA_PROPERTIES = {
   countability: { type: 'STRING', description: 'Nouns only: countable, uncountable or both; empty otherwise' },
   synonyms: OBJECT_LIST({ word: { type: 'STRING' }, note: { type: 'STRING', description: 'Persian: how it differs' } }, 'word'),
   commonMistake: { type: 'STRING', description: 'Persian; empty when none' },
-  register: { type: 'STRING', description: 'Persian: style and how common' },
+  formality: { type: 'STRING', description: 'formal, neutral, informal or slang' },
+  variety: { type: 'STRING', description: 'british, american or both' },
+  frequency: { type: 'STRING', description: 'high, medium or low' },
+  register: { type: 'STRING', description: 'Persian: what else sets its style; mostly empty' },
   wordFamily: OBJECT_LIST({ word: { type: 'STRING' }, partOfSpeech: { type: 'STRING' }, meaning: { type: 'STRING', description: 'Persian' } }, 'word'),
   wordRoot: { type: 'STRING', description: 'Persian; empty when not helpful' },
   reference: { type: 'STRING', description: 'Persian: the historical or literary reference; empty when none' },
@@ -90,11 +100,16 @@ export const parseExtras = (raw: any, front = ''): CardExtras => {
     // "none", "—" and the like mean there is nothing to say.
     if (value && !/^(none|n\/a|-+|—|ندارد|هیچ)\.?$/i.test(value)) out[key] = value;
   }
-  return out;
+  for (const key of STYLE_FIELDS) {
+    const value = parseStyle(key, r[key]);
+    if (value) (out as Record<string, unknown>)[key] = value;
+  }
+  // A model that still writes it all in one text.
+  return splitStyle(out);
 };
 
 export const hasExtras = (card: CardExtras): boolean =>
-  !!(card.usage?.length || card.synonyms?.length || card.wordFamily?.length || card.commonMistake || card.register || card.wordRoot || card.reference);
+  !!(card.usage?.length || card.synonyms?.length || card.wordFamily?.length || card.commonMistake || hasStyle(card) || card.wordRoot || card.reference);
 
 // Cards the batch fill should still ask about: not grammar, never asked.
 export const lacksExtras = (card: Flashcard): boolean =>
@@ -211,8 +226,8 @@ export const withExtras = (card: Flashcard, extras: CardExtras | null, now: Date
   if (!card.countability && extras.countability) next.countability = extras.countability;
   if (!card.synonyms?.length && extras.synonyms?.length) next.synonyms = extras.synonyms;
   if (!card.wordFamily?.length && extras.wordFamily?.length) next.wordFamily = extras.wordFamily;
-  for (const key of ['commonMistake', 'register', 'wordRoot', 'reference'] as const) {
-    if (!card[key] && extras[key]) next[key] = extras[key];
+  for (const key of ['commonMistake', 'register', 'wordRoot', 'reference', ...STYLE_FIELDS] as const) {
+    if (!card[key] && extras[key]) (next as unknown as Record<string, unknown>)[key] = extras[key];
   }
   return next;
 };

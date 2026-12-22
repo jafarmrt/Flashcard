@@ -13,6 +13,9 @@ import { tokensOf } from '../services/lemma';
 import { buildSource, cardIndex, cardsInText, chaptersOf, cleanEditedText, findCard, markChunkDone, migrateTexts, newOccurrence, sectionEnds, SourceInput } from '../services/library';
 import { cardsOfSource, pickBookReview } from '../services/readingStats';
 import { normalizeTerm } from '../services/vocabMerge';
+import { parseStyle } from '../services/cardStyle';
+import { standardPronunciation } from '../services/ipa';
+import { tidyMeaning } from '../services/persianText';
 import { inferKind, parsePartOfSpeech, standardPartOfSpeech, parseCountability, standardCard } from '../services/cardFields';
 import { examplesOf } from '../services/examples';
 import type { PartOfSpeech } from '../types';
@@ -122,6 +125,9 @@ const cardFromExtracted = (cardData: ExtractedWordCard, deckId: string, now: Dat
     ...(cardData.synonyms?.length ? { synonyms: cardData.synonyms } : {}),
     ...(cardData.wordFamily?.length ? { wordFamily: cardData.wordFamily } : {}),
     ...(cardData.commonMistake ? { commonMistake: cardData.commonMistake } : {}),
+    ...(cardData.formality ? { formality: cardData.formality } : {}),
+    ...(cardData.variety ? { variety: cardData.variety } : {}),
+    ...(cardData.frequency ? { frequency: cardData.frequency } : {}),
     ...(cardData.register ? { register: cardData.register } : {}),
     ...(cardData.wordRoot ? { wordRoot: cardData.wordRoot } : {}),
     ...(cardData.reference ? { reference: cardData.reference } : {}),
@@ -1048,6 +1054,9 @@ export const useAppLogic = () => {
                 ...(row.synonyms?.trim() ? { synonyms: parseSynonymsText(splitList(row.synonyms).join('\n')) } : {}),
                 ...(row.wordFamily?.trim() ? { wordFamily: parseFamilyText(splitList(row.wordFamily).join('\n')) } : {}),
                 ...(row.commonMistake?.trim() ? { commonMistake: row.commonMistake.trim() } : {}),
+                ...(parseStyle('formality', row.formality) ? { formality: parseStyle('formality', row.formality) } : {}),
+                ...(parseStyle('variety', row.variety) ? { variety: parseStyle('variety', row.variety) } : {}),
+                ...(parseStyle('frequency', row.frequency) ? { frequency: parseStyle('frequency', row.frequency) } : {}),
                 ...(row.register?.trim() ? { register: row.register.trim() } : {}),
                 ...(row.wordRoot?.trim() ? { wordRoot: row.wordRoot.trim() } : {}),
                 ...(row.reference?.trim() ? { reference: row.reference.trim() } : {}),
@@ -1756,7 +1765,7 @@ export const useAppLogic = () => {
     const updated: Flashcard[] = [];
     found.forEach((card, i) => {
       if (!card || card.isDeleted) return;
-      const back = changes[i].back?.trim();
+      const back = tidyMeaning(changes[i].back || '');
       updated.push({ ...card, ...(back ? { back } : {}), checkedAt: now, updatedAt: now });
     });
     if (updated.length === 0) return;
@@ -2047,12 +2056,12 @@ export const useAppLogic = () => {
         if ((!cardToComplete.exampleSentenceTarget || cardToComplete.exampleSentenceTarget.length === 0) && details.exampleSentences.length > 0) updates.ex = true;
 
         const found: Partial<Flashcard> = {
-            pronunciation: details.pronunciation,
+            pronunciation: standardPronunciation(details.pronunciation),
             partOfSpeech: standardPartOfSpeech(details.partOfSpeech),
             definition: details.definitions,
             exampleSentenceTarget: details.exampleSentences,
             audioSrc: audioUrl,
-            back: persianDetails.back,
+            back: tidyMeaning(persianDetails.back || ''),
             notes: persianDetails.notes,
             ...(needsCollocations && enrichment?.collocations.length ? { collocations: enrichment.collocations } : {}),
         };

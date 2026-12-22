@@ -18,7 +18,7 @@ import { CardProposal, FIELD_NAMES, parseCardRefresh, proposalChanges, RefreshFi
 // The parts a batch can improve, in the order they are offered.
 export const IMPROVE_FIELDS = [
   'back', 'notes', 'definition', 'exampleSentenceTarget', 'exampleMeanings', 'collocations', 'usage', 'countability',
-  'synonyms', 'commonMistake', 'register', 'wordFamily', 'wordRoot', 'reference',
+  'synonyms', 'commonMistake', 'formality', 'variety', 'frequency', 'register', 'wordFamily', 'wordRoot', 'reference',
   'pronunciation', 'partOfSpeech', 'level',
 ] as const satisfies readonly RefreshField[];
 export type ImproveField = (typeof IMPROVE_FIELDS)[number];
@@ -66,7 +66,7 @@ export const improveRequestCount = (cards: number, mode: ImproveMode, fields: Im
 // The reply's key for each part (the same keys the one-card refill uses).
 const REPLY_KEY: Record<ImproveField, string> = {
   back: 'translation', notes: 'notes', definition: 'definitions', exampleSentenceTarget: 'examples', exampleMeanings: 'exampleMeanings', usage: 'usage', countability: 'countability',
-  collocations: 'collocations', synonyms: 'synonyms', commonMistake: 'commonMistake', register: 'register',
+  collocations: 'collocations', synonyms: 'synonyms', commonMistake: 'commonMistake', formality: 'formality', variety: 'variety', frequency: 'frequency', register: 'register',
   wordFamily: 'wordFamily', wordRoot: 'wordRoot', reference: 'reference', pronunciation: 'pronunciation', partOfSpeech: 'partOfSpeech', level: 'level',
 };
 

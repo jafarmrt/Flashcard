@@ -9,6 +9,7 @@
 //   5. persistent saving & replay of generated exercises + two-layer anti-repetition
 //      (unseen word/pair prioritization + prompt history exclusion).
 
+import { styleText } from './cardStyle';
 import { inferKind, parsePartOfSpeech, samePartOfSpeech } from './cardFields';
 import type {
   Flashcard,
@@ -713,11 +714,11 @@ export const serializeContrastUnit = (unit: ContrastUnit): SavedContrastUnit => 
   wordA: unit.cardA.front.trim(),
   backA: unit.cardA.back.trim(),
   ...(unit.cardA.partOfSpeech ? { posA: unit.cardA.partOfSpeech } : {}),
-  ...(unit.cardA.register ? { regA: unit.cardA.register } : {}),
+  ...(styleText(unit.cardA) ? { regA: styleText(unit.cardA) } : {}),
   wordB: unit.cardB.front.trim(),
   backB: unit.cardB.back.trim(),
   ...(unit.cardB.partOfSpeech ? { posB: unit.cardB.partOfSpeech } : {}),
-  ...(unit.cardB.register ? { regB: unit.cardB.register } : {}),
+  ...(styleText(unit.cardB) ? { regB: styleText(unit.cardB) } : {}),
   differenceFa: unit.differenceFa,
   sentence1: unit.sentence1,
   sentence2: unit.sentence2,
@@ -969,7 +970,7 @@ export const localContrastUnit = (
   const parts = [
     synNoteA || synNoteB,
     !synNoteA && !synNoteB
-      ? `«${cardA.front}» یعنی «${cardA.back}»${cardA.register ? ` (${cardA.register})` : ''}، در حالی که «${cardB.front}» برای «${cardB.back}»${cardB.register ? ` (${cardB.register})` : ''} به کار می‌رود.`
+      ? `«${cardA.front}» یعنی «${cardA.back}»${styleText(cardA) ? ` (${styleText(cardA)})` : ''}، در حالی که «${cardB.front}» برای «${cardB.back}»${styleText(cardB) ? ` (${styleText(cardB)})` : ''} به کار می‌رود.`
       : '',
   ].filter(Boolean);
 

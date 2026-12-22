@@ -37,7 +37,7 @@ const saveFields = (fields: ImproveField[]) => {
   try { localStorage.setItem(FIELDS_KEY, JSON.stringify(fields)); } catch { /* storage may be blocked */ }
 };
 
-const RTL_FIELDS: RefreshField[] = ['back', 'notes', 'commonMistake', 'register', 'wordRoot', 'reference', 'partOfSpeech', 'countability', 'exampleMeanings'];
+const RTL_FIELDS: RefreshField[] = ['back', 'notes', 'commonMistake', 'formality', 'variety', 'frequency', 'register', 'wordRoot', 'reference', 'partOfSpeech', 'countability', 'exampleMeanings'];
 // English with Persian meanings after "=": each line finds its own direction.
 const MIXED_FIELDS: RefreshField[] = ['synonyms', 'wordFamily', 'collocations', 'exampleSentenceTarget'];
 

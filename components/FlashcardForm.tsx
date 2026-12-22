@@ -1,3 +1,4 @@
+import { STYLE_FIELDS, STYLE_LABEL } from '../services/cardStyle';
 import React, { useState, useEffect, useRef } from 'react';
 import { COUNTABILITY_LABEL, parsePartOfSpeech, PARTS_OF_SPEECH, POS_LABEL } from '../services/cardFields';
 import { exampleFields, examplesOf, examplesText as examplesAsText, parseExamplesText } from '../services/examples';
@@ -22,7 +23,7 @@ import {
   shownValue,
 } from '../services/cardRefresh';
 import { originText } from '../services/library';
-import { familyText, parseFamilyText, parseSynonymsText, synonymsText } from '../services/cardExtras';
+import { EXTRA_NAMES, familyText, parseFamilyText, parseSynonymsText, synonymsText } from '../services/cardExtras';
 import { CEFR } from '../services/wordLevel';
 import { displayDeckName } from '../services/drivingMode';
 import { normalizeThemeName, normalizeThemes, sameTheme, STARTER_THEMES, suggestThemesForCard } from '../services/wordThemes';
@@ -57,6 +58,8 @@ const MicIcon = ({ recording }: { recording: boolean }) => (
 const SpeakerIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>;
 const LoadingIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>;
 
+
+const STYLE_ASK = { formality: 'رسمی بودن', variety: 'لهجه', frequency: 'رواج' };
 
 const label = 'block text-sm font-bold text-ink dark:text-slate-200';
 const hint = 'text-xs text-ink-muted dark:text-slate-400 mt-0.5';
@@ -99,7 +102,7 @@ const ProposalPanel: React.FC<{
       ) : (
         <ul className="flex flex-col gap-2">
           {changes.map(c => {
-            const ltr = !(['back', 'notes', 'practicePrompt', 'commonMistake', 'register', 'wordRoot', 'reference', 'partOfSpeech', 'countability', 'exampleMeanings'] as RefreshField[]).includes(c.field);
+            const ltr = !(['back', 'notes', 'practicePrompt', 'commonMistake', 'formality', 'variety', 'frequency', 'register', 'wordRoot', 'reference', 'partOfSpeech', 'countability', 'exampleMeanings'] as RefreshField[]).includes(c.field);
             return (
               <li key={c.field}>
                 <label className="flex items-start gap-3 rounded-xl bg-white dark:bg-slate-800 p-3 cursor-pointer">
@@ -694,8 +697,16 @@ const FlashcardForm: React.FC<FlashcardFormProps> = ({ card, decks, existingThem
             <textarea id="commonMistake" name="commonMistake" dir="rtl" rows={2} aria-describedby="mistake-hint" value={formData.commonMistake || ''} onChange={handleTextChange} className={`${field} mt-1 px-3 py-2`} />
           </div>
           <div>
-            <label htmlFor="register" className={label}>سبک و کاربرد</label>
-            <input id="register" name="register" dir="rtl" placeholder="مثلاً: رسمی · بیشتر نوشتاری · کم‌کاربرد" value={formData.register || ''} onChange={handleTextChange} className={`${field} mt-1 px-3`} />
+            <p className={label}>سبک و کاربرد</p>
+            <div className="mt-1 grid grid-cols-3 gap-2">
+              {STYLE_FIELDS.map(f => (
+                <select key={f} name={f} aria-label={EXTRA_NAMES[f]} value={formData[f] || ''} onChange={handleTextChange} className={`${field} px-2 min-w-0`}>
+                  <option value="">{STYLE_ASK[f]}</option>
+                  {Object.entries(STYLE_LABEL[f]).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                </select>
+              ))}
+            </div>
+            <input id="register" name="register" aria-label={EXTRA_NAMES.register} dir="rtl" placeholder="توضیح کوتاه، مثلاً: بیشتر نوشتاری" value={formData.register || ''} onChange={handleTextChange} className={`${field} mt-1 px-3`} />
           </div>
           <div>
             <label htmlFor="wordFamily" className={label}>خانوادهٔ واژه</label>

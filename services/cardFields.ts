@@ -9,6 +9,9 @@
 
 import type { CardKind, Countability, Flashcard, PartOfSpeech } from '../types';
 import { parseCardKind } from './cardKinds.js';
+import { splitStyle, STYLE_FIELDS, styleText } from './cardStyle.js';
+import { standardPronunciation } from './ipa.js';
+import { tidyMeaning } from './persianText.js';
 
 export const PARTS_OF_SPEECH: PartOfSpeech[] = [
   'noun', 'verb', 'adjective', 'adverb', 'pronoun', 'preposition', 'conjunction', 'determiner', 'interjection',
@@ -162,25 +165,27 @@ const standardKind = (kind: unknown, front: string, partOfSpeech?: string): Card
 
 // --- A whole card ---
 
-type Standard = Pick<Flashcard, 'front'> & Partial<Pick<Flashcard, 'partOfSpeech' | 'kind' | 'wordFamily'>>;
+type Standard = Pick<Flashcard, 'front'> & Partial<Pick<Flashcard, 'back' | 'pronunciation' | 'partOfSpeech' | 'kind' | 'wordFamily' | 'register' | (typeof STYLE_FIELDS)[number]>>;
 
 // The card with these fields in their standard form; the same object when
 // they are already. Grammar cards name a structure and are left alone.
 export const standardCard = <T extends Standard>(card: T): T => {
   if (card.kind === 'grammar') return card;
-  const next: T = { ...card };
+  const next: T = { ...splitStyle(card) };
   // The kind is read first: it may be written where the part of speech goes.
   const kind = standardKind(card.kind, card.front, card.partOfSpeech);
   if (kind) next.kind = kind;
   if (card.partOfSpeech !== undefined) next.partOfSpeech = standardPartOfSpeech(card.partOfSpeech);
   next.front = tidyTerm(card.front, card.partOfSpeech, kind);
+  if (card.back) next.back = tidyMeaning(card.back);
+  if (card.pronunciation) next.pronunciation = standardPronunciation(card.pronunciation);
   if (card.wordFamily?.some(m => (m.partOfSpeech || '') !== standardPartOfSpeech(m.partOfSpeech))) {
     next.wordFamily = card.wordFamily.map(({ partOfSpeech, ...m }) => {
       const pos = standardPartOfSpeech(partOfSpeech);
       return pos ? { ...m, partOfSpeech: pos } : m;
     });
   }
-  return (['front', 'kind', 'partOfSpeech', 'wordFamily'] as const).some(f => next[f] !== card[f]) ? next : card;
+  return (['front', 'back', 'pronunciation', 'kind', 'partOfSpeech', 'wordFamily', 'register', ...STYLE_FIELDS] as const).some(f => next[f] !== card[f]) ? next : card;
 };
 
 // --- The report on old cards ---
@@ -192,6 +197,10 @@ export interface StandardPlan {
   partOfSpeech: StandardChange[];
   kind: StandardChange[];
   front: { from: string; to: string }[];
+  pronunciation: { term: string; from: string; to: string }[];
+  meaning: { term: string; from: string; to: string }[]; // where the difference can be seen
+  letters: number; // cards whose meaning changes only in letters that look the same, or in spaces
+  style: { term: string; from: string; to: string }[];
   family: number; // cards whose word family would change
   unclear: Flashcard[]; // a part of speech that names none or several: the user picks
 }
@@ -199,8 +208,11 @@ export interface StandardPlan {
 export const isUnclear = (card: Pick<Flashcard, 'partOfSpeech' | 'kind'>): boolean =>
   card.kind !== 'grammar' && !!standardPartOfSpeech(card.partOfSpeech) && !parsePartOfSpeech(card.partOfSpeech);
 
+// A meaning without what the eye does not see.
+const looks = (text: string): string => text.replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[^\p{L}\p{N}\p{P}]/gu, '');
+
 export const standardPlan = (all: Flashcard[]): StandardPlan => {
-  const plan: StandardPlan = { cards: 0, partOfSpeech: [], kind: [], front: [], family: 0, unclear: [] };
+  const plan: StandardPlan = { cards: 0, partOfSpeech: [], kind: [], front: [], pronunciation: [], meaning: [], letters: 0, style: [], family: 0, unclear: [] };
   const pos = new Map<string, StandardChange>();
   const kinds = new Map<string, StandardChange>();
   const note = (map: Map<string, StandardChange>, from: string, to: string, term: string) => {
@@ -218,6 +230,12 @@ export const standardPlan = (all: Flashcard[]): StandardPlan => {
     if (next.partOfSpeech !== card.partOfSpeech) note(pos, card.partOfSpeech || '', next.partOfSpeech || '', card.front);
     if (next.kind !== card.kind) note(kinds, card.kind || '', next.kind || '', card.front);
     if (next.front !== card.front) plan.front.push({ from: card.front, to: next.front });
+    if (next.pronunciation !== card.pronunciation) plan.pronunciation.push({ term: card.front, from: card.pronunciation || '', to: next.pronunciation || '' });
+    if (next.back !== card.back) {
+      if (looks(next.back) === looks(card.back)) plan.letters++;
+      else plan.meaning.push({ term: card.front, from: card.back, to: next.back });
+    }
+    if (next.register !== card.register) plan.style.push({ term: card.front, from: card.register || '', to: styleText(next) });
     if (next.wordFamily !== card.wordFamily) plan.family++;
   }
   const most = (map: Map<string, StandardChange>) => [...map.values()].sort((a, b) => b.count - a.count);

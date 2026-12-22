@@ -4,8 +4,8 @@ import type { Page } from '@playwright/test';
 // Cards as older versions saved them, each field in its source's own way.
 const OLD = [
   { front: 'choose', back: 'انتخاب کردن', partOfSpeech: 'v.', usage: ['choose sth', 'choose to do sth'], exampleSentenceTarget: ['She chose the red one.'], exampleMeanings: ['آن قرمز را انتخاب کرد.'] },
-  { front: 'harbor', back: 'بندر', partOfSpeech: 'n.' },
-  { front: 'civil war', back: 'جنگ داخلی', partOfSpeech: 'noun', kind: 'phrase' },
+  { front: 'harbor', back: 'بندر گاه ها ; لنگرگاه.', partOfSpeech: 'n.', pronunciation: 'ˈhär-bər', register: 'رسمی · بیشتر نوشتاری · کم‌کاربرد' },
+  { front: 'civil war', back: 'جنگ داخلي', partOfSpeech: 'noun', kind: 'phrase' },
   { front: 'decide (sth)', back: 'تصمیم گرفتن', partOfSpeech: 'V.' },
   { front: 'glimpse', back: 'نگاه گذرا', partOfSpeech: 'noun, verb' },
 ];
@@ -49,7 +49,9 @@ test('old cards are changed only from the report, after a backup, and keep their
   await expect(report.getByText('۴ کارت', { exact: true })).toBeVisible();
   await expect(report.getByText('decide sth')).toBeVisible();
   await report.getByLabel('نقش دستوری glimpse').selectOption('noun');
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/report.png` });
+  await expect(report.getByText('/ˈhɑːr.bɚ/')).toBeVisible();
+  await expect(report.getByText('رسمی · کم‌کاربرد · بیشتر نوشتاری')).toBeVisible();
+  if (process.env.SHOTS) { await report.getByText('تلفظ').scrollIntoViewIfNeeded(); await report.getByText('سبک و کاربرد').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/report.png` }); }
   const download = page.waitForEvent('download');
   await report.getByRole('button', { name: 'پشتیبان بگیر و یکدست کن' }).tap();
   expect((await download).suggestedFilename()).toContain('backup');
@@ -59,8 +61,29 @@ test('old cards are changed only from the report, after a backup, and keep their
   const after = await stored(page);
   expect(Object.values(after).map((c: any) => c.partOfSpeech)).toEqual(['verb', 'noun', 'noun', 'verb', 'noun']);
   expect(after['old-2'].kind).toBe('multiword');
+  expect(after['old-2'].back).toBe('جنگ داخلی');
+  expect(after['old-1']).toMatchObject({ back: 'بندر گاه‌ها، لنگرگاه', pronunciation: '/ˈhɑːr.bɚ/', formality: 'formal', frequency: 'low', register: 'بیشتر نوشتاری' });
   expect(after['old-3'].front).toBe('decide sth');
   for (const id of Object.keys(before)) expect([after[id].dueDate, after[id].stability]).toEqual([before[id].dueDate, before[id].stability]);
+
+  // The list filters by the new choices and finds a meaning however it is typed.
+  const card = (front: string) => page.getByRole('button', { name: `ویرایش ${front}` });
+  await page.getByLabel('سبک', { exact: true }).selectOption('formality:formal');
+  await expect(card('harbor')).toBeVisible();
+  await expect(card('civil war')).toHaveCount(0);
+  await page.getByLabel('سبک', { exact: true }).selectOption('all');
+  await page.getByLabel('جست‌وجوی کارت‌ها').fill('بندر گاه ها');
+  await expect(card('harbor')).toBeVisible();
+  await expect(card('civil war')).toHaveCount(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/list.png` });
+  // Each filter is wide enough to read at phone size.
+  expect((await page.getByLabel('سبک', { exact: true }).boundingBox())!.width).toBeGreaterThan(120);
+  await card('harbor').tap();
+  await expect(page.getByLabel('رسمی یا محاوره‌ای')).toHaveValue('formal');
+  await page.getByLabel('بریتانیایی یا آمریکایی').selectOption('british');
+  if (process.env.SHOTS) { await page.getByLabel('توضیح سبک').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/style.png` }); }
+  await page.getByRole('button', { name: 'ذخیرهٔ کارت' }).tap();
+  await expect.poll(async () => (await stored(page))['old-1'].variety).toBe('british');
   expect(errors).toEqual([]);
 });
 

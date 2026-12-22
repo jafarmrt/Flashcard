@@ -31,7 +31,7 @@ test('extras are read from a reply; the term itself and "none" are left out', ()
   assert.deepEqual(extras.synonyms, [{ word: 'choose', note: 'انتخاب از میان چند چیز' }, { word: 'determine' }]);
   assert.deepEqual(extras.wordFamily, [{ word: 'decision', partOfSpeech: 'noun', meaning: 'تصمیم' }, { word: 'indecisive', partOfSpeech: 'adjective' }]);
   assert.equal(extras.commonMistake, 'نگو decide about it؛ بگو decide on it.');
-  assert.equal(extras.register, 'خنثی · پرکاربرد');
+  assert.deepEqual([extras.formality, extras.frequency, extras.register], ['neutral', 'high', undefined]);
   assert.equal(extras.wordRoot, undefined);
   assert.deepEqual(parseExtras(null), {});
   assert.equal(hasExtras({}), false);
@@ -57,7 +57,7 @@ test('extraction asks for the extras and keeps them on every item but grammar', 
     { kind: 'word', front: 'decide', back: 'تصمیم گرفتن', ...REPLY },
     { kind: 'grammar', front: 'Past perfect', back: 'گذشتهٔ کامل', register: 'رسمی', synonyms: [{ word: 'x' }] },
   ] });
-  assert.equal(items[0].register, 'خنثی · پرکاربرد');
+  assert.deepEqual([items[0].formality, items[0].frequency, items[0].register], ['neutral', 'high', undefined]);
   assert.equal(items[0].synonyms?.length, 2);
   assert.ok(items[0].extrasAt);
   assert.equal(items[1].register, undefined);
@@ -82,7 +82,7 @@ test('filling older cards: the batch prompt, the reply and what the card keeps',
   // Out of order and one missing: matched by index.
   const parsed = parseExtrasReply({ cards: [{ index: 2, register: 'رسمی' }] }, cards);
   assert.equal(parsed[0], null);
-  assert.equal(parsed[1]?.register, 'رسمی');
+  assert.equal(parsed[1]?.formality, 'formal');
   assert.throws(() => parseExtrasReply('nope', cards));
 
   const { extras, origin } = await extrasForCards(cards, { aiProvider: 'gemini', model: 'gemini-2.5-flash' }, async () => ({
@@ -113,9 +113,9 @@ test('refilling a card asks for the extras too and shows them as changes', () =>
   assert.match(buildCardRefreshPrompt({ front: 'decide', back: '' }), /"commonMistake"/);
   assert.doesNotMatch(buildCardRefreshPrompt({ front: 'Past perfect', back: '', kind: 'grammar' }), /"commonMistake"/);
   const proposal = { ...parseCardRefresh({ translation: 'تصمیم گرفتن', ...REPLY }, { kind: 'word', front: 'decide' }), origin: { by: 'ai' as const } };
-  assert.equal(proposal.register, 'خنثی · پرکاربرد');
+  assert.deepEqual([proposal.formality, proposal.frequency, proposal.register], ['neutral', 'high', undefined]);
   const fields = proposalChanges({ front: 'decide', back: 'تصمیم گرفتن' }, proposal).map(c => c.field);
-  assert.deepEqual(fields, ['commonMistake', 'register', 'synonyms', 'wordFamily']);
+  assert.deepEqual(fields, ['commonMistake', 'formality', 'frequency', 'synonyms', 'wordFamily']);
 });
 
 test('the extras go out in a CSV and come back', () => {
