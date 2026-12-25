@@ -255,6 +255,8 @@ export interface CardPlace {
   chapterTitle?: string;
   chapterOrder?: number;
   sentence?: string;
+  met?: Occurrence['met']; // the sections it was met in (services/meetings)
+  recent?: string; // the newest other sentence it was met in
 }
 
 export const placesByCard = (occurrences: Occurrence[], sources: Source[], chapters: Chapter[]): Map<string, CardPlace[]> => {
@@ -274,6 +276,8 @@ export const placesByCard = (occurrences: Occurrence[], sources: Source[], chapt
       sourceTitle: source.title,
       ...(many && chapter ? { chapterTitle: chapter.title, chapterOrder: chapter.order } : {}),
       ...(o.sentence ? { sentence: o.sentence } : {}),
+      ...(o.met ? { met: o.met } : {}),
+      ...(o.recent ? { recent: o.recent.sentence } : {}),
     };
     let list = map.get(o.cardId);
     if (!list) map.set(o.cardId, (list = []));

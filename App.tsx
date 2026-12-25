@@ -102,7 +102,7 @@ const App: React.FC = () => {
         studyMode, studySourceId, studyLogs, studySessionId, sources, chapters, occurrences,
         activeSourceId, activeChapterId, activeChunk, startQuickReview, openStudySetup,
         handleAddSource, handleOpenSource, handleOpenChapter, handleOpenChunk, handleDeleteSource,
-        handleCompleteChunk, handleReadingTime, loadChapterText, handleEditChunk, handleSaveReaderCards,
+        handleCompleteChunk, handleReadAgain, handleCardLookedUp, handleReadingTime, loadChapterText, handleEditChunk, handleSaveReaderCards,
         knownWords, speechAttempts, handleSaveSpeechAttempt, notes, handleSaveNote, sectionReview, handleMarkKnown, handleUnmarkKnown, handleStartSectionReview, dismissSectionReview, handleCheckCards,
         handleStartSourceReview, handleReviewCards, handlePrestudyChapter,
         handleSaveChapterExtractedCards, handleOpenExtractFromLibrary,
@@ -299,13 +299,14 @@ const App: React.FC = () => {
                     onUnmarkKnown={handleUnmarkKnown}
                     onUpdateSettings={updateSettings}
                     onSaveCards={cards => handleSaveReaderCards(cards, activeChapter.id, activeChunk)}
-                    onComplete={(then, ms) => handleCompleteChunk(activeChapter.id, activeChunk, then, ms)}
+                    onComplete={(then, ms, aided) => handleCompleteChunk(activeChapter.id, activeChunk, then, ms, { aided })}
+                    onReadAgain={aided => { void handleReadAgain(activeChapter.id, activeChunk, aided); }}
                     onReadingTime={ms => handleReadingTime(activeSource.id, ms)}
                     previousChapterId={bookChapters[bookChapters.findIndex(c => c.id === activeChapter.id) - 1]?.id}
                     onEditChunk={(i, text) => handleEditChunk(activeChapter.id, i, text)}
                     notes={notes.filter(n => n.chapterId === activeChapter.id)}
                     onSaveNote={handleSaveNote}
-                    onCardLookedUp={id => { void handleQuizMiss(id); }}
+                    onCardLookedUp={id => { void handleCardLookedUp(id, activeChapter.id, activeChunk); }}
                     onBack={() => handleOpenChapter(activeChapter.id)}
                     onOpenChunk={i => handleOpenChunk(activeChapter, i)}
                     onReviewChapter={() => handleStartSourceReview(activeSource.id, bookChapters.length > 1 ? activeChapter.id : undefined)}
@@ -328,7 +329,7 @@ const App: React.FC = () => {
                     currentReadingSourceId={activeSource?.id || currentReading(sources, chapters)?.source.id}
                     onUpdateSettings={updateSettings}
                     loadChapterText={loadChapterText}
-                    onCompleteChunk={(chapterId, chunk, then, ms) => handleCompleteChunk(chapterId, chunk, then || 'stay', ms || 0)}
+                    onCompleteChunk={(chapterId, chunk, then, ms) => handleCompleteChunk(chapterId, chunk, then || 'stay', ms || 0, { heard: true })}
                     onSaveNote={handleSaveNote}
                     onDeleteNote={handleDeleteNote}
                     onSaveReaderCard={handleSaveDriveCard}

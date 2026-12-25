@@ -5,6 +5,7 @@
 // agree whichever order the changes arrive in.
 
 import { mergeCards } from './cardSchedule.js';
+import { mergeMet, newerRecent } from './meetings.js';
 import { mergeReading } from './readingTime.js';
 
 type Row = { id: string; updatedAt?: string; isDeleted?: boolean; [key: string]: any };
@@ -24,6 +25,13 @@ export const mergeRow = (table: string, cloud: Row | undefined, client: Row): Ro
   if (table === 'chapters') {
     const done = new Set<number>([...(cloud.completed || []), ...(client.completed || [])]);
     merged.completed = Array.from(done).sort((a, b) => a - b);
+  }
+  // Sections read on either device stay counted.
+  if (table === 'occurrences' && !merged.isDeleted) {
+    const met = mergeMet(cloud.met, client.met);
+    if (met) merged.met = met;
+    const recent = newerRecent(cloud.recent, client.recent);
+    if (recent) merged.recent = recent;
   }
   if (table === 'sources') {
     if (cloud.reading || client.reading) merged.reading = mergeReading(cloud.reading, client.reading);

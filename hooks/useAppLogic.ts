@@ -35,6 +35,7 @@ import { MAX_EPISODES, olderThanKept, removedEpisode } from '../services/podcast
 import { noteHeard } from '../services/heardToday';
 import { removedLesson, removedNote, removedThemeExercise } from '../services/removedRows';
 import { reschedule } from '../services/cardSchedule';
+import { AIDED, HEARD, meetingKey, noteMeetings, UNAIDED } from '../services/meetings';
 import { answerCard, bringBack, isDue, isNewCard } from '../services/srsService';
 import { applyIncomingSettings, stampChanges, toSyncedSettings } from '../services/settingsSync';
 import { applyServerKeys, localKeyEntries, markKeyChanges, withoutKeys } from '../services/keySync';
@@ -1288,7 +1289,62 @@ export const useAppLogic = () => {
   };
   const handleReadingTime = (sourceId: string, ms: number) => { recordReading(sourceId, ms); };
 
-  const handleCompleteChunk = async (chapterId: string, index: number, then: 'library' | 'next' | 'stay' = 'library', activeMs = 0) => {
+  // The carded words of a section, noted as met there (services/meetings).
+  // `aided`: the cards whose meaning the reader saw in it; `heard`: it was
+  // listened to; `only`: just this card, looked up a moment ago. Returns the
+  // cards found in the section.
+  const recordMeetings = async (chapter: Chapter, index: number, { aided = [], heard = false, only }: { aided?: string[]; heard?: boolean; only?: string } = {}): Promise<string[]> => {
+    const text = (await db.chapterTexts.get(chapter.id))?.chunks[index] || '';
+    if (!text.trim()) return [];
+    const cards = only ? [await db.flashcards.get(only)].filter((c): c is Flashcard => !!c) : await db.flashcards.toArray();
+    const found = cardsInText(text, cards);
+    if (found.length === 0) return [];
+    const helped = new Set(aided);
+    const now = new Date();
+    const changed: Occurrence[] = await db.transaction('rw', db.occurrences, async () => {
+      const rows = await db.occurrences.where('sourceId').equals(chapter.sourceId).toArray();
+      const list = noteMeetings(
+        rows, found, chapter, index,
+        id => (heard ? HEARD : helped.has(id) ? AIDED : UNAIDED),
+        ({ card, sentence }) => newOccurrence(card, chapter, index, sentence, now), now,
+      );
+      if (list.length) await db.occurrences.bulkPut(list);
+      return list;
+    });
+    if (changed.length) {
+      const ids = new Set(changed.map(o => o.id));
+      setOccurrences(prev => [...prev.filter(o => !ids.has(o.id)), ...changed]);
+    }
+    return found.map(f => f.card.id);
+  };
+
+  // A section finished before and read again (or heard before, and read now).
+  const handleReadAgain = async (chapterId: string, index: number, aided: string[]) => {
+    try {
+      const chapter = await db.chapters.get(chapterId);
+      if (chapter) await recordMeetings(chapter, index, { aided });
+    } catch (error) {
+      console.warn('Noting the words of a section failed:', error);
+    }
+  };
+
+  // A carded word looked up while reading: the card comes back tomorrow, and
+  // the section counts as one where its meaning was needed. Noted at once,
+  // so it holds when the section is finished on another day.
+  const handleCardLookedUp = async (cardId: string, chapterId: string, index: number) => {
+    await handleQuizMiss(cardId);
+    try {
+      const chapter = await db.chapters.get(chapterId);
+      if (chapter) await recordMeetings(chapter, index, { aided: [cardId], only: cardId });
+    } catch (error) {
+      console.warn('Noting a looked-up word failed:', error);
+    }
+  };
+
+  const handleCompleteChunk = async (
+    chapterId: string, index: number, then: 'library' | 'next' | 'stay' = 'library', activeMs = 0,
+    { aided = [], heard = false }: { aided?: string[]; heard?: boolean } = {},
+  ) => {
     const chapter = await db.chapters.get(chapterId);
     if (!chapter) return;
     const goOn = (current: Chapter) => {
@@ -1310,19 +1366,14 @@ export const useAppLogic = () => {
       setSectionReview(live.size ? { sourceId: chapter.sourceId, chapterId, chunk: index, cardIds: Array.from(live) } : null);
     };
     const text = (await db.chapterTexts.get(chapterId))?.chunks[index] || '';
-    const placed = new Set((await db.occurrences.where('sourceId').equals(chapter.sourceId).toArray()).filter(o => !o.isDeleted).map(o => o.cardId));
-    const now = new Date();
-    const seenAgain = cardsInText(text, (await db.flashcards.toArray()).filter(c => !placed.has(c.id)))
-      .map(({ card, sentence }) => newOccurrence(card, chapter, index, sentence, now));
     // Marked done inside the write, from the stored chapter: a second tap on
     // "finish" while the first is saving must not award the section twice.
-    const updated: Chapter | null = await (db as any).transaction('rw', [db.chapters, db.occurrences], async () => {
+    const updated: Chapter | null = await db.transaction('rw', db.chapters, async () => {
       const current = await db.chapters.get(chapterId);
       if (!current) return null;
       const done = markChunkDone(current, index);
       if (!done.firstTime) return null;
       await db.chapters.put(done.chapter);
-      if (seenAgain.length) await db.occurrences.bulkPut(seenAgain);
       return done.chapter;
     });
     if (!updated) {
@@ -1337,11 +1388,20 @@ export const useAppLogic = () => {
       goOn(updated);
       return;
     }
-    if (seenAgain.length) setOccurrences(prev => [...prev.filter(o => !seenAgain.some(s => s.id === o.id)), ...seenAgain]);
+    // The section is finished already: failing to note its words must not
+    // keep the reader on it.
+    const metIds = await recordMeetings(updated, index, { aided, heard })
+      .catch(e => { console.warn('Noting the words of a section failed:', e); return [] as string[]; });
     offerReview(await db.occurrences.where('chapterId').equals(chapterId).toArray());
     // What was read: the section, the chapter or the whole book.
     const { chapterDone, bookDone } = sectionEnds(updated, await db.sources.get(chapter.sourceId), await db.chapters.where('sourceId').equals(chapter.sourceId).toArray());
-    const met = seenAgain.length ? `؛ ${fa(seenAgain.length)} واژهٔ کارت‌دار دوباره دیده شد` : '';
+    const key = meetingKey(updated.order, index);
+    const alone = new Set((await db.occurrences.where('sourceId').equals(chapter.sourceId).toArray())
+      .filter(o => !o.isDeleted && o.met?.[key] === UNAIDED).map(o => o.cardId));
+    const unaided = metIds.filter(id => alone.has(id)).length;
+    const met = metIds.length === 0 ? ''
+      : heard ? `؛ ${fa(metIds.length)} واژهٔ کارت‌دار شنیدی`
+      : `؛ ${fa(metIds.length)} واژهٔ کارت‌دار دیدی${unaided ? `، ${fa(unaided)} تا بدون نگاه به معنی` : ''}`;
     showToast(bookDone ? 'کتاب را تمام کردی.' : chapterDone ? `فصل تمام شد${met}.` : `بخش ${fa(index + 1)} خوانده شد${met}.`);
     goOn(updated);
   };
@@ -2311,7 +2371,7 @@ export const useAppLogic = () => {
       updateSettings, handleCompleteCardDetails,
       handleAutoFixCards, handleStopAutoFix, handleCloseAutoFixReport, handleSaveExtractedCards,
       startQuickReview, openStudySetup, setStudyMode, handleAddSource, handleOpenSource, handleOpenChapter, handleOpenChunk,
-      handleDeleteSource, handleCompleteChunk, handleReadingTime, loadChapterText, handleEditChunk, handleSaveReaderCards,
+      handleDeleteSource, handleCompleteChunk, handleReadAgain, handleCardLookedUp, handleReadingTime, loadChapterText, handleEditChunk, handleSaveReaderCards,
       handleMarkKnown, handleUnmarkKnown, handleStartSectionReview, dismissSectionReview: () => setSectionReview(null),
       handleCheckCards, handleStartSourceReview, handleReviewCards, handlePrestudyChapter,
       handleSaveChapterExtractedCards, handleOpenExtractFromLibrary,

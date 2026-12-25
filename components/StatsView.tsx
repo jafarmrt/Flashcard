@@ -9,6 +9,7 @@ import { bookGrowth, hardestWords, isLearned, readingSummary, reviewsPerDay, yea
 import { lastDays, minutes as toMinutes, readingByDay, totalOf, wordsPerMinute } from '../services/readingTime';
 import { chaptersOf, sourceProgress } from '../services/library';
 import { coverageOf, knownByFrom, savedProfile } from '../services/coverage';
+import { AT_HOME, meetingSummary } from '../services/meetings';
 import { fa, Icon } from './common/ui';
 
 interface StatsViewProps {
@@ -125,6 +126,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ cards, sources, occurrence
   const stages = useMemo(() => stageCounts(live), [live]);
   const learned = useMemo(() => live.filter(isLearned).length, [live]);
   const summary = useMemo(() => readingSummary(sources, chapters, occurrences), [sources, chapters, occurrences]);
+  const meetings = useMemo(() => meetingSummary(occurrences, new Set(live.map(c => c.id))), [occurrences, live]);
   const readDays = useMemo(() => readingByDay(sources.filter(s => !s.isDeleted)), [sources]);
   const readMonth = useMemo(() => lastDays(30).map(day => ({ day, count: toMinutes(readDays.get(day)?.ms || 0) })), [readDays]);
   const year = useMemo(() => yearGrid(new Map(Array.from(readDays, ([d, r]) => [d, toMinutes(r.ms)] as [string, number]))), [readDays]);
@@ -192,6 +194,18 @@ export const StatsView: React.FC<StatsViewProps> = ({ cards, sources, occurrence
           </ul>
         </Panel>
       )}
+
+      <Panel title="واژه‌هایت در متن کتاب" hint={meetings.total === 0
+        ? 'از این به بعد، با پایان هر بخش شمرده می‌شود که به کدام واژه‌های کارت‌دارت رسیدی و معنی کدام را لازم داشتی.'
+        : 'هر واژهٔ کارت‌دار در هر بخش یک بار شمرده می‌شود. نمرهٔ مرور از این شمارش عوض نمی‌شود.'}>
+        {meetings.total > 0 && (
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <div><p className="text-2xl font-extrabold text-ink dark:text-white">{fa(meetings.total)}</p><p className="text-xs text-ink-muted dark:text-slate-400">بار به آن‌ها رسیدی</p></div>
+            <div><p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">{meetings.read ? `${fa(Math.round((meetings.unaided / meetings.read) * 100))}٪` : '—'}</p><p className="text-xs text-ink-muted dark:text-slate-400">بدون نگاه به معنی</p></div>
+            <div><p className="text-2xl font-extrabold text-ink dark:text-white">{fa(meetings.atHome)}</p><p className="text-xs text-ink-muted dark:text-slate-400">واژه که {fa(AT_HOME)} بار یا بیشتر بی‌نگاه خواندی</p></div>
+          </div>
+        )}
+      </Panel>
 
       <Panel title="حافظه و مرورهای پیش رو" hint={memory.retention.percent === null
         ? 'وقتی چند کارت را دوباره مرور کنی، این‌جا می‌بینی چند درصدشان را به یاد آوردی.'

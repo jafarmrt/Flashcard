@@ -16,6 +16,7 @@ import { isSpeechSupported, speakText } from '../services/ttsService';
 import { dayString } from '../services/calendar';
 import { CardPlace, originText } from '../services/library';
 import type { AiRequestOptions } from '../services/geminiService';
+import { meetingsOf } from '../services/meetings';
 import { fa, Icon, Kbd, StageDots } from './common/ui';
 import { GrammarPractice } from './GrammarPractice';
 import { blankOf, checkCloze, clozeFor, type ClozeResult } from '../services/cloze';
@@ -135,8 +136,14 @@ const MAX_PLACES = 3;
 // The books and articles a card's term was met in, with the sentences.
 const Places: React.FC<{ places: CardPlace[] }> = ({ places }) => {
   const sourceCount = new Set(places.map(p => p.sourceId)).size;
+  const meetings = meetingsOf(places);
   return (
     <Section title={sourceCount > 1 ? `دیده‌شده در ${fa(sourceCount)} کتاب و متن` : 'دیده‌شده در'}>
+      {meetings.total > 0 && (
+        <p dir="rtl" className="text-sm text-ink dark:text-slate-200">
+          در {fa(meetings.total)} بخش به آن رسیدی{meetings.unaided > 0 && <>، {fa(meetings.unaided)} بار بدون نگاه به معنی</>}.
+        </p>
+      )}
       <ul className="flex flex-col gap-2.5">
         {places.slice(0, MAX_PLACES).map((p, i) => (
           <li key={i} className="flex flex-col gap-0.5 min-w-0">
@@ -147,6 +154,11 @@ const Places: React.FC<{ places: CardPlace[] }> = ({ places }) => {
             {p.sentence && (
               <p dir="ltr" className="flex items-start gap-1 text-[15px] leading-7 text-slate-700 dark:text-slate-200">
                 <span className="flex-1"><LinkedText text={p.sentence} /></span><SpeakButton text={p.sentence} />
+              </p>
+            )}
+            {p.recent && (
+              <p dir="ltr" className="flex items-start gap-1 text-[15px] leading-7 text-slate-700 dark:text-slate-200">
+                <span className="flex-1"><LinkedText text={p.recent} /></span><SpeakButton text={p.recent} />
               </p>
             )}
           </li>
@@ -410,7 +422,9 @@ export const StudyView: React.FC<StudyViewProps> = ({ cards, initialMode, onExit
     if ((mode !== 'cloze' && mode !== 'auto') || !card || card.kind === 'grammar') return null;
     const met = places?.get(card.id) || [];
     const ordered = sourceId ? [...met.filter(p => p.sourceId === sourceId), ...met.filter(p => p.sourceId !== sourceId)] : met;
-    return clozeFor(card, ordered.map(p => p.sentence));
+    // The newest sentence the word was met in comes first: the text is still
+    // fresh in mind, and the same gap is not asked every time.
+    return clozeFor(card, [...ordered.map(p => p.recent), ...ordered.map(p => p.sentence)]);
   }, [mode, card, places, sourceId]);
   // "Auto" asks each card by how well it is known: a new card is only
   // recognised (flip); once it is being learned the word itself has to come

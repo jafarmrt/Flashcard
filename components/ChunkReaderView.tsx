@@ -51,7 +51,9 @@ interface ChunkReaderViewProps {
   // Finishing a section; then back to the book (default), on to the next
   // section (reading on in book mode), or stay (the chapter's last page).
   // `activeMs`: the active reading time since the last finished section.
-  onComplete: (then?: CompleteThen, activeMs?: number) => void | Promise<void>;
+  // `aided`: the cards whose meaning was on the screen (services/meetings).
+  onComplete: (then?: CompleteThen, activeMs?: number, aided?: string[]) => void | Promise<void>;
+  onReadAgain?: (aided: string[]) => void; // the end of a section finished before
   onBack: () => void;
   onOpenChunk: (index: number, entry?: ReaderEntry) => void;
   entry?: ReaderEntry; // where in the section to open (book mode)
@@ -142,7 +144,7 @@ const GRAMMAR_MARK = 'border-b-2 border-dotted border-rose-400 dark:border-rose-
 export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   source: book, chapter, chunks, index, chapterCount, settings, cards, knownTerms, onSaveCards, onComplete, onBack, onOpenChunk,
   onMarkKnown, onUnmarkKnown, onUpdateSettings, onStartDriving, showToast, entry = { kind: 'resume' } as ReaderEntry, onReviewChapter, nextChapter, loadChapter,
-  onEditText, notes = [], onSaveNote, onCardLookedUp,
+  onEditText, notes = [], onSaveNote, onCardLookedUp, onReadAgain,
 }) => {
   const chunk = chunks[index] || '';
   const section = useMemo(() => readerSection(chunk), [chunk]);
@@ -730,6 +732,22 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
   // Finishing a section goes on to the next one, as reading a book does; the
   // chapter's last section ends on the chapter's end.
   const finishing = useRef(false);
+  // The cards whose meaning this section showed: written above the word,
+  // opened from the list, or in the translation of its paragraph. (A tapped
+  // word is noted at once, by onCardLookedUp.)
+  const openedUids = useRef(new Set<string>());
+  if (detail) openedUids.current.add(detail.uid);
+  const aidedCards = (): string[] => {
+    const ids = new Set<string>();
+    const add = (term: string) => { const card = cardForTerm(cardIndex, term); if (card) ids.add(card.id); };
+    section.words.forEach(w => { if (glosses[w.i]) add(w.text); });
+    items.forEach(it => { if (openedUids.current.has(it.uid)) add(it.front); });
+    section.paragraphs.forEach((p, pi) => {
+      const { shown } = paragraphTranslation(pi);
+      if (shown?.result && shown.open) cardsInText<Flashcard>(section.text.slice(p.start, p.end), cards).forEach(({ card }) => ids.add(card.id));
+    });
+    return Array.from(ids);
+  };
   const finish = async () => {
     if (finishing.current) return;
     finishing.current = true;
@@ -737,13 +755,15 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
       await leaveSection();
       readAloud.stop();
       if (isLastSection) {
-        if (!done) await onComplete('stay');
+        if (!done) await onComplete('stay', undefined, aidedCards());
+        else onReadAgain?.(aidedCards());
         if (!alive.current) return;
         setEndPage(true);
         window.scrollTo({ top: 0 });
       } else if (!done) {
-        await onComplete('next');
+        await onComplete('next', undefined, aidedCards());
       } else {
+        onReadAgain?.(aidedCards());
         onOpenChunk(index + 1, { kind: 'start' });
       }
     } finally {
@@ -851,11 +871,15 @@ export const ChunkReaderView: React.FC<ChunkReaderViewProps> = ({
     }
   };
 
-  const paragraphFooter = (pi: number) => {
+  // A translation kept for the paragraph shows under it, open, every time.
+  const paragraphTranslation = (pi: number) => {
     const range = paragraphRange(pi);
     const kept = range ? savedTranslation(placedNotes, range) : undefined;
-    // A translation kept for the paragraph shows under it, open, every time.
-    const t = translations[pi] || (kept ? { result: { text: kept.text, by: 'ai' as const, service: kept.by }, open: true } : undefined);
+    const shown = translations[pi] || (kept ? { result: { text: kept.text, by: 'ai' as const, service: kept.by }, open: true } : undefined);
+    return { range, kept, shown };
+  };
+  const paragraphFooter = (pi: number) => {
+    const { range, kept, shown: t } = paragraphTranslation(pi);
     // Nothing under a paragraph unless its translation was asked for (from a
     // word's sheet) or kept: two links under every paragraph crowded the
     // page. Reading aloud from a place is in the word's sheet too.
@@ -1584,9 +1608,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({ loadText, onEditChun
     entry.current = at || { kind: 'resume' };
     props.onOpenChunk(i, at);
   };
-  const complete = (then?: CompleteThen) => {
+  const complete = (then?: CompleteThen, _ms?: number, aided?: string[]) => {
     if (then === 'next') entry.current = { kind: 'start' };
-    return props.onComplete(then, clock.current!.take(Date.now(), document.visibilityState === 'visible'));
+    return props.onComplete(then, clock.current!.take(Date.now(), document.visibilityState === 'visible'), aided);
   };
   const [text, setText] = useState<{ id: string; chunks?: string[]; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
