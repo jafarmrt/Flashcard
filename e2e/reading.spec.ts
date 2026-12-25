@@ -1,4 +1,4 @@
-import { countRows, expect, expectOnScreen, openTab, register, seedDueCards, test, watchErrors } from './helpers';
+import { countRows, expect, expectOnScreen, meetings, openTab, register, seedDueCards, test, watchErrors } from './helpers';
 
 const TEXT = 'The old harbor was quiet at dusk. A small boat drifted past the beacon, and the sailors watched the water shiver under the wind.';
 
@@ -164,4 +164,53 @@ test('a tapped word is never left under its own sheet, wherever on the screen it
     await sheet.getByRole('button', { name: 'بستن' }).tap();
     await expect(sheet).toHaveCount(0);
   }
+});
+
+test('finishing a section counts its carded words, and tells a looked-up one from one read without looking', async ({ page }) => {
+  const errors = watchErrors(page);
+  await register(page);
+  // Learned cards: no meaning is written above them in the text.
+  await seedDueCards(page, 2, { stability: 20, interval: 20, repetition: 4 }); // harbor, beacon
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('E2E meetings');
+  await page.getByPlaceholder('Paste an English text here…').fill(TEXT);
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await page.getByRole('button', { name: 'شروع بخش ۱' }).tap();
+
+  await page.getByRole('button', { name: 'harbor', exact: true }).tap();
+  await expect(page.getByRole('region', { name: 'جزئیات واژه' }).getByText('معنی 0')).toBeVisible();
+  const met = () => meetings(page);
+  // The look is noted at once, before the section is finished.
+  await expect.poll(met).toEqual({ 'e2e-card-0': { '1.0': 0 } });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /پایان این بخش/ }).tap();
+  await expect.poll(met).toEqual({ 'e2e-card-0': { '1.0': 0 }, 'e2e-card-1': { '1.0': 1 } });
+  await expect(page.getByText(/۲ واژهٔ کارت‌دار دیدی، ۱ تا بدون نگاه به معنی/)).toBeVisible();
+
+  // The review's answer says so.
+  await openTab(page, 'امروز');
+  await page.getByRole('button', { name: /شروع مرور/ }).tap();
+  const seen = new Set<string>();
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: /نمایش پاسخ|دیدن پاسخ/ }).first().tap();
+    const line = page.getByText(/^در ۱ بخش به آن رسیدی/);
+    await expect(line).toBeVisible();
+    seen.add((await line.textContent()) || '');
+    await page.getByRole('button', { name: /^خوب/ }).tap();
+  }
+  expect(seen).toEqual(new Set(['در ۱ بخش به آن رسیدی.', 'در ۱ بخش به آن رسیدی، ۱ بار بدون نگاه به معنی.']));
+  expect(errors).toEqual([]);
+});
+
+test('a word with its meaning written above it does not count as read without looking', async ({ page }) => {
+  await register(page);
+  await seedDueCards(page, 1); // a card still new to the learner
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('E2E gloss');
+  await page.getByPlaceholder('Paste an English text here…').fill(TEXT);
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await page.getByRole('button', { name: 'شروع بخش ۱' }).tap();
+  await expect(page.getByText('معنی 0')).toBeVisible();
+  await page.getByRole('button', { name: /پایان این بخش/ }).tap();
+  await expect.poll(() => meetings(page)).toEqual({ 'e2e-card-0': { '1.0': 0 } });
 });

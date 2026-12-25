@@ -94,6 +94,17 @@ export const countRows = (page: Page, table: string): Promise<number> =>
     };
   }), table);
 
+// Each card's meetings in the books on this page (services/meetings).
+export const meetings = (page: Page): Promise<Record<string, unknown>> =>
+  page.evaluate(() => new Promise<Record<string, unknown>>(resolve => {
+    const open = indexedDB.open('LinguaCardsDB');
+    open.onsuccess = () => {
+      const db = open.result;
+      const req = db.transaction('occurrences').objectStore('occurrences').getAll();
+      req.onsuccess = () => { db.close(); resolve(Object.fromEntries(req.result.map((o: any) => [o.cardId, o.met]))); };
+    };
+  }));
+
 // Console errors and uncaught exceptions on a page; a test ends by checking
 // it is empty. The test server has no AI key, so the app's own report of
 // that (and the 400 behind it) is expected and left out.

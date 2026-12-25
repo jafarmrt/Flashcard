@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Flashcard, Deck } from '../types';
 import { fetchAudioData } from '../services/dictionaryService';
 import { CardPlace, originText } from '../services/library';
+import { meetingsOf } from '../services/meetings';
 import { fa, Icon } from './common/ui';
 import { isLeech, lacksExtras } from '../services/cardExtras';
 import type { RefreshSource } from '../services/cardRefresh';
@@ -56,6 +57,7 @@ const missingSummaryText = (card: Flashcard): string | null => {
 // "Source: Book title and 2 more · Gemini · gemini-2.5-flash"
 const CardSource: React.FC<{ places?: CardPlace[]; origin: string | null }> = ({ places = [], origin }) => {
     const titles = Array.from(new Set(places.map(p => p.sourceTitle)));
+    const met = meetingsOf(places).total;
     if (titles.length === 0 && !origin) return null;
     return (
         <p className="mt-1 flex items-center gap-1 min-w-0 text-xs text-ink-muted dark:text-slate-400">
@@ -63,6 +65,7 @@ const CardSource: React.FC<{ places?: CardPlace[]; origin: string | null }> = ({
                 <span className="shrink-0">منبع:</span>
                 <bdi dir="auto" className="font-read font-medium text-ink dark:text-slate-300 truncate min-w-0">{titles[0]}</bdi>
                 {titles.length > 1 && <span className="shrink-0">و {fa(titles.length - 1)} منبع دیگر</span>}
+                {met > 0 && <span className="shrink-0">({fa(met)} بخش)</span>}
             </>}
             {titles.length > 0 && origin && <span className="shrink-0" aria-hidden="true">·</span>}
             {origin && <>

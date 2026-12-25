@@ -9,6 +9,13 @@ users gets an entry here in the same commit, as
 `## [x.y.z] - YYYY-MM-DD - Title` with `- **Label:** text` items: a new
 feature raises the middle number, fixes alone raise the last one.
 
+## [7.39.0] - 2026-12-25 - Every Meeting of a Word in Your Books
+- **Reading counts:** A word with a card was noted only the first time you met it in a book. Now every section you finish notes which of your words were in it, and which of them you read without looking at their meaning.
+- **What counts as looking:** Tapping the word, its meaning written above it, an open translation of its paragraph, and the section the card was made in. A section you listened to in driving mode is counted as heard, not as read.
+- **On the card:** The answer in a review says how many sections you met the word in, how many times without looking, and shows the newest sentence next to the first one. The gap to fill now comes from that newest sentence, so it is not the same sentence every time.
+- **At the end of a section** you are told how many of your words were in it, and «پیشرفت» has the totals.
+- **Your schedule does not change by it:** Passing over a word does not prove you know it, so meetings are shown and never rate a card. Counting starts now; a section read before counts when you read it again.
+
 ## [7.38.0] - 2026-12-22 - One Form for Pronunciation, Meaning and Style
 - **Pronunciation in one form:** Every card's pronunciation is IPA between slashes. Merriam-Webster often gives only its own respelling ("ri-ˈlək-tənt"), which was saved as if it were IPA; it is now written in IPA (/rɪˈlʌk.tənt/).
 - **Persian meanings written one way:** Persian ی and ک instead of the Arabic letters, the half-space where it belongs, «،» between meanings, and no full stop at the end. The words themselves do not change.

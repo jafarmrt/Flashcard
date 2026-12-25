@@ -1,4 +1,5 @@
-import { expect, expectOnScreen, openTab, register, test, watchErrors } from './helpers';
+import type { Page } from '@playwright/test';
+import { expect, expectOnScreen, meetings, openTab, register, seedDueCards, test, watchErrors } from './helpers';
 
 const SENTENCES = [
   'The old harbor was quiet at dusk.',
@@ -8,9 +9,8 @@ const SENTENCES = [
   'Then the bell rang twice.',
 ];
 
-test('driving mode reads the book sentence by sentence, pauses and resumes at the same sentence, and keeps the spot', async ({ page }) => {
-  // The device's speech is replaced: each sentence "takes" 250 ms and is recorded.
-  await page.addInitScript(() => {
+// The device's speech is replaced: each sentence "takes" 250 ms and is recorded.
+const fakeSpeech = (page: Page) => page.addInitScript(() => {
     const spoken: string[] = [];
     (window as any).__spoken = spoken;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -23,6 +23,9 @@ test('driving mode reads the book sentence by sentence, pauses and resumes at th
     };
     Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
   });
+
+test('driving mode reads the book sentence by sentence, pauses and resumes at the same sentence, and keeps the spot', async ({ page }) => {
+  await fakeSpeech(page);
   const errors = watchErrors(page);
   const spoken = () => page.evaluate(() => [...(window as any).__spoken] as string[]);
 
@@ -68,19 +71,7 @@ test('driving mode reads the book sentence by sentence, pauses and resumes at th
 });
 
 test('when the AI voice does not answer, driving mode goes on with the device voice', async ({ page }) => {
-  await page.addInitScript(() => {
-    const spoken: string[] = [];
-    (window as any).__spoken = spoken;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const fake = {
-      speak(u: any) { spoken.push(u.text); timer = setTimeout(() => u.onend?.(), 250); },
-      cancel() { if (timer) clearTimeout(timer); },
-      pause() {}, resume() {}, getVoices() { return []; },
-      speaking: false, pending: false, paused: false,
-      addEventListener() {}, removeEventListener() {},
-    };
-    Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
-  });
+  await fakeSpeech(page);
   let asked = 0;
   await page.route('**/api/proxy', route => {
     if (route.request().postDataJSON()?.action !== 'ai-speech') return route.fallback();
@@ -101,4 +92,19 @@ test('when the AI voice does not answer, driving mode goes on with the device vo
   await expect.poll(() => page.evaluate(() => (window as any).__spoken.some((s: string) => s.includes('Part 8 begins'))), { timeout: 16_000 }).toBe(true);
   expect(await page.evaluate(() => (window as any).__spoken.length)).toBeGreaterThan(2);
   expect(asked, 'one request is out, no more are sent').toBe(1);
+});
+
+test('a section listened to counts its words as heard, not as read without looking', async ({ page }) => {
+  await fakeSpeech(page);
+  await register(page);
+  await seedDueCards(page, 1); // harbor
+  await openTab(page, 'کتابخانه');
+  await page.getByPlaceholder('مثلاً فصل اول کتاب').fill('Heard story');
+  await page.getByPlaceholder('Paste an English text here…').fill(SENTENCES.join(' '));
+  await page.getByRole('button', { name: 'ساختن مسیر' }).tap();
+  await expect(page.getByRole('button', { name: 'شروع بخش ۱' })).toBeVisible();
+  await openTab(page, 'من');
+  await page.locator('main').getByText('حالت رانندگی', { exact: true }).first().tap();
+  await page.getByRole('button', { name: /شروع شنیدن/ }).tap();
+  await expect.poll(() => meetings(page), { timeout: 15_000 }).toEqual({ 'e2e-card-0': { '1.0': 2 } });
 });

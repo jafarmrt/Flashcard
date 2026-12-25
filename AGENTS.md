@@ -198,6 +198,18 @@ Do not bring these back without the user asking.
 
 ## What is done (latest first)
 
+- 7.39.0 (the user picked it from the proposals of 2026-12-23): every
+  section read notes the carded words in it (services/meetings, on the
+  word's row for the book: `Occurrence.met` "chapter order.section" → 0
+  meaning seen, 1 read without looking, 2 heard; the lowest wins, rowMerge
+  unions two devices' sections) and the newest other sentence
+  (`Occurrence.recent`, first choice for the review's gap). Written by
+  useAppLogic `recordMeetings` (section end, `handleReadAgain`,
+  `handleCardLookedUp`); the reader passes `aidedCards` (glosses, opened
+  items, open translations): anything new that shows a word's meaning in
+  the reader belongs there. Never a rating. After a month of data, decide
+  with the user whether meetings should touch the schedule.
+
 - 7.38.0 (v2 and v3 of the card field plan, both asked for by the user):
   `standardCard` also covers `pronunciation` (services/ipa
   `standardPronunciation`; `respellingToIpa` writes Merriam-Webster's own

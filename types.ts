@@ -265,6 +265,10 @@ export interface ChapterText {
   editedAt?: string; // the edit this copy holds (Chapter.textEditedAt)
 }
 
+// How a carded word went in one section (services/meetings): 0 its meaning
+// was looked at, 1 read without looking, 2 the section was listened to.
+export type Meeting = 0 | 1 | 2;
+
 // Where a card's term was met: one row per card and chapter.
 export interface Occurrence {
   id: string; // `${cardId}@${chapterId}`
@@ -273,6 +277,8 @@ export interface Occurrence {
   chapterId: string;
   chunk: number; // section index within the chapter
   sentence?: string;
+  met?: Record<string, Meeting>; // the book's sections read with the word in them, by "chapter order.section"
+  recent?: { sentence: string; at: string }; // the newest other sentence it was met in
   createdAt: string;
   updatedAt: string;
   isDeleted?: boolean;

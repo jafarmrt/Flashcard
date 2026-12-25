@@ -1,7 +1,7 @@
 {
   "name": "lingua-cards",
   "private": true,
-  "version": "7.38.0",
+  "version": "7.39.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
